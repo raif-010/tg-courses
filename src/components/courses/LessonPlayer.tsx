@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
@@ -15,13 +16,25 @@ import type { Lesson } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { loadYouTubeApi, YT_STATE, type YTPlayer } from "./player/youtube";
 import PlayerControls from "./player/PlayerControls";
+import PlayerSeekFeedback from "./player/PlayerSeekFeedback";
 
 const HOLD_DELAY_MS = 350;
 const HOLD_RELEASE_ANIMATION_MS = 220;
 const HOLD_AUTO_HIDE_MS = 1000;
 const AUTO_HIDE_MS = 3000;
+const SEEK_STEP_SECONDS = 10;
+const DOUBLE_TAP_MS = 280;
+const SEEK_FEEDBACK_MS = 720;
 
 type HoldPhase = "idle" | "on" | "off";
+
+type SeekDirection = "back" | "forward";
+
+type SeekFeedback = {
+  id: number;
+  direction: SeekDirection;
+  seconds: number;
+};
 
 type LockableOrientation = ScreenOrientation & {
   lock?: (orientation: string) => Promise<void>;
@@ -114,6 +127,7 @@ export default function LessonPlayer({
   const [qualityLevels, setQualityLevels] = useState<string[]>([]);
   const [holdPhase, setHoldPhase] = useState<HoldPhase>("idle");
   const [holdIndicatorVisible, setHoldIndicatorVisible] = useState(true);
+  const [seekFeedback, setSeekFeedback] = useState<SeekFeedback | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -140,6 +154,15 @@ export default function LessonPlayer({
   const holdAutoHideTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastPointerMoveRef = useRef(0);
+  const pendingTapAtRef = useRef<number | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
+  const seekFeedbackTimerRef = useRef<number | null>(null);
+  const seekFeedbackRef = useRef<{
+    direction: SeekDirection;
+    seconds: number;
+    at: number;
+  } | null>(null);
+  const seekFeedbackIdRef = useRef(0);
 
   const rateRef = useRef(1);
   const volumeRef = useRef(100);
@@ -313,6 +336,62 @@ export default function LessonPlayer({
       // Seeking before the player is ready is a no-op.
     }
   }, []);
+
+  const handleDoubleTapSeek = useCallback(
+    (clientX: number) => {
+      const rect = overlayRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+
+      const forward = clientX - rect.left >= rect.width / 2;
+      const direction: SeekDirection = forward ? "forward" : "back";
+
+      let base = 0;
+      let total = duration;
+      try {
+        const player = playerRef.current;
+        const time = player?.getCurrentTime?.();
+        const playerTotal = player?.getDuration?.();
+        if (typeof time === "number" && Number.isFinite(time)) base = time;
+        if (
+          typeof playerTotal === "number" &&
+          Number.isFinite(playerTotal) &&
+          playerTotal > 0
+        ) {
+          total = playerTotal;
+        }
+      } catch {
+        // Fall back to the last state snapshot if the iframe rejects the call.
+      }
+
+      const limit = total > 0 ? total : Number.POSITIVE_INFINITY;
+      const delta = forward ? SEEK_STEP_SECONDS : -SEEK_STEP_SECONDS;
+      seekTo(Math.min(limit, Math.max(0, base + delta)));
+
+      const now = performance.now();
+      const previous = seekFeedbackRef.current;
+      let seconds = SEEK_STEP_SECONDS;
+      if (
+        previous &&
+        previous.direction === direction &&
+        now - previous.at <= SEEK_FEEDBACK_MS
+      ) {
+        seconds = previous.seconds + SEEK_STEP_SECONDS;
+      }
+      seekFeedbackRef.current = { direction, seconds, at: now };
+      seekFeedbackIdRef.current += 1;
+      setSeekFeedback({ id: seekFeedbackIdRef.current, direction, seconds });
+
+      if (seekFeedbackTimerRef.current !== null) {
+        window.clearTimeout(seekFeedbackTimerRef.current);
+      }
+      seekFeedbackTimerRef.current = window.setTimeout(() => {
+        seekFeedbackTimerRef.current = null;
+        seekFeedbackRef.current = null;
+        setSeekFeedback(null);
+      }, SEEK_FEEDBACK_MS);
+    },
+    [duration, seekTo]
+  );
 
   const applyVolume = useCallback((value: number) => {
     const next = Math.min(100, Math.max(0, Math.round(value)));
@@ -505,17 +584,37 @@ export default function LessonPlayer({
     finishPress(activePointerIdRef.current);
   };
 
-  const handleOverlayClick = () => {
+  const handleOverlayClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!ready) return;
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
     }
-    if (wasHiddenAtPressRef.current) {
-      wasHiddenAtPressRef.current = false;
+
+    const now = performance.now();
+    const lastTapAt = pendingTapAtRef.current;
+    if (lastTapAt !== null && now - lastTapAt <= DOUBLE_TAP_MS) {
+      // Second tap inside the window: seek instead of toggling playback.
+      pendingTapAtRef.current = null;
+      if (tapTimerRef.current !== null) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      handleDoubleTapSeek(event.clientX);
       return;
     }
-    togglePlay();
+
+    // A first tap may turn out to be half of a double tap, so the play toggle
+    // waits until the double-tap window closes.
+    const wasHidden = wasHiddenAtPressRef.current;
+    wasHiddenAtPressRef.current = false;
+    pendingTapAtRef.current = now;
+    if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = null;
+      pendingTapAtRef.current = null;
+      if (!wasHidden) togglePlay();
+    }, DOUBLE_TAP_MS);
   };
 
   const handleShellPointerMove = () => {
@@ -735,6 +834,10 @@ export default function LessonPlayer({
         window.clearTimeout(holdAutoHideTimerRef.current);
       }
       if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+      if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+      if (seekFeedbackTimerRef.current !== null) {
+        window.clearTimeout(seekFeedbackTimerRef.current);
+      }
     };
   }, []);
 
@@ -767,6 +870,17 @@ export default function LessonPlayer({
     scrubbingRef.current = false;
     activePointerIdRef.current = null;
     pressStartRef.current = null;
+    pendingTapAtRef.current = null;
+    if (tapTimerRef.current !== null) {
+      window.clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+    }
+    if (seekFeedbackTimerRef.current !== null) {
+      window.clearTimeout(seekFeedbackTimerRef.current);
+      seekFeedbackTimerRef.current = null;
+    }
+    seekFeedbackRef.current = null;
+    setSeekFeedback(null);
     holdIndicatorVisibleRef.current = true;
     setHoldIndicatorVisible(true);
     setHoldPhase("idle");
@@ -1152,6 +1266,14 @@ export default function LessonPlayer({
                   <span>2× SPEED</span>
                 </span>
               </div>
+            )}
+
+            {seekFeedback && (
+              <PlayerSeekFeedback
+                key={seekFeedback.id}
+                direction={seekFeedback.direction}
+                seconds={seekFeedback.seconds}
+              />
             )}
 
             {ready && lesson && (

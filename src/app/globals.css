@@ -1197,6 +1197,62 @@
   .tg-hold-pill.is-off {
     animation: tg-hold-out 0.2s ease both;
   }
+
+  /* Double-tap seek indicator */
+  .tg-seek-feedback {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 25;
+    display: grid;
+    place-items: center;
+    width: 40%;
+    pointer-events: none;
+    animation: tg-seek-fade 0.72s ease both;
+  }
+
+  .tg-seek-feedback[data-direction="back"] {
+    left: 0;
+  }
+
+  .tg-seek-feedback[data-direction="forward"] {
+    right: 0;
+  }
+
+  .tg-seek-badge {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.65rem 0.95rem;
+    border-radius: 1.15rem;
+    border: 1px solid rgba(53, 214, 164, 0.5);
+    background: linear-gradient(
+      150deg,
+      rgba(11, 38, 31, 0.82),
+      rgba(4, 15, 12, 0.88)
+    );
+    color: #d9fff2;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 16px 40px -18px rgba(0, 0, 0, 0.9),
+      0 0 34px -10px rgba(53, 214, 164, 0.55);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    animation: tg-seek-pop 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .tg-seek-badge svg {
+    color: var(--accent);
+  }
+
+  .tg-seek-seconds {
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
 }
 
 @keyframes tg-menu-in {
@@ -1251,6 +1307,32 @@
   to {
     opacity: 0;
     transform: scale(1.06);
+  }
+}
+
+@keyframes tg-seek-fade {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes tg-seek-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
