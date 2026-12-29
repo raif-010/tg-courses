@@ -10,27 +10,53 @@ import {
   deleteDoc,
   doc,
 } from "firebase/firestore";
+import {
+  CircleAlert,
+  Loader2,
+  ListVideo,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { db } from "@/lib/firebase";
+import type { Course, Creator } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
+import AccessBadge from "@/components/ui/AccessBadge";
 
-type Creator = {
-  id: string;
-  name: string;
-  initial: string;
-  color: string;
-  logo?: string;
-};
+async function fetchCoursesAndCreators() {
+  const [coursesSnap, creatorsSnap] = await Promise.all([
+    getDocs(collection(db, "courses")),
+    getDocs(collection(db, "creators")),
+  ]);
 
-type Course = {
-  id: string;
-  title: string;
-  creator: string;
-  initial: string;
-  duration: string;
-  category: string;
-  subject: string;
-  access: "free" | "paid" | "approval";
-  image: string;
-};
+  const coursesList: Course[] = coursesSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      title: data.title ?? "",
+      creator: data.creator ?? "",
+      initial: data.initial ?? "",
+      duration: data.duration ?? "",
+      category: data.category ?? "HSC",
+      subject: data.subject ?? "",
+      access: data.access ?? "free",
+      image: data.image ?? "",
+    };
+  });
+
+  const creatorsList: Creator[] = creatorsSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      name: data.name ?? "",
+      initial: data.initial ?? "",
+      color: data.color ?? "#10a878",
+      logo: data.logo ?? "",
+    };
+  });
+
+  return { coursesList, creatorsList };
+}
 
 export default function AdminCoursesPage() {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -51,39 +77,8 @@ export default function AdminCoursesPage() {
   const [saving, setSaving] = useState(false);
 
   async function loadData() {
-    setLoading(true);
     try {
-      const [coursesSnap, creatorsSnap] = await Promise.all([
-        getDocs(collection(db, "courses")),
-        getDocs(collection(db, "creators")),
-      ]);
-
-      const coursesList: Course[] = coursesSnap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: data.title ?? "",
-          creator: data.creator ?? "",
-          initial: data.initial ?? "",
-          duration: data.duration ?? "",
-          category: data.category ?? "HSC",
-          subject: data.subject ?? "",
-          access: data.access ?? "free",
-          image: data.image ?? "",
-        };
-      });
-
-      const creatorsList: Creator[] = creatorsSnap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          name: data.name ?? "",
-          initial: data.initial ?? "",
-          color: data.color ?? "#10a878",
-          logo: data.logo ?? "",
-        };
-      });
-
+      const { coursesList, creatorsList } = await fetchCoursesAndCreators();
       setCourses(coursesList);
       setCreators(creatorsList);
 
@@ -93,14 +88,30 @@ export default function AdminCoursesPage() {
     } catch (err) {
       console.error(err);
       setError("Failed to load courses or creators.");
-    } finally {
-      setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true;
+    (async () => {
+      try {
+        const { coursesList, creatorsList } = await fetchCoursesAndCreators();
+        if (!active) return;
+        setCourses(coursesList);
+        setCreators(creatorsList);
+        if (creatorsList.length > 0) {
+          setCreatorName((current) => current || creatorsList[0].name);
+        }
+      } catch (err) {
+        console.error(err);
+        if (active) setError("Failed to load courses or creators.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   function resetForm() {
@@ -186,43 +197,47 @@ export default function AdminCoursesPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-1">Courses</h1>
-      <p className="text-sm text-gray-400 mb-6">
-        Add, edit, or remove courses.
-      </p>
+      <AdminPageHeader
+        eyebrow="Course library"
+        title="Courses"
+        description="Add, edit, or remove courses."
+      />
 
       {/* FORM */}
-      <form
-        onSubmit={handleSave}
-        className="mb-6 rounded-2xl border border-white/10 bg-white/[0.04] p-5"
-      >
-        <h2 className="text-lg font-semibold mb-4">
+      <form onSubmit={handleSave} className="glass-panel mb-6 p-5 sm:p-6">
+        <h2 className="mb-4 font-display text-base font-semibold text-foreground">
           {editingId ? "Edit course" : "Add new course"}
         </h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Title</label>
+            <label htmlFor="course-title" className="field-label">
+              Title
+            </label>
             <input
+              id="course-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Engineering Mathematics"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Creator</label>
+            <label htmlFor="course-creator" className="field-label">
+              Creator
+            </label>
             <select
+              id="course-creator"
               value={creatorName}
               onChange={(e) => setCreatorName(e.target.value)}
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             >
               {creators.length === 0 && (
                 <option value="">No creators yet</option>
               )}
               {creators.map((c) => (
-                <option key={c.id} value={c.name} className="bg-[#0a1512]">
+                <option key={c.id} value={c.name}>
                   {c.name}
                 </option>
               ))}
@@ -230,167 +245,206 @@ export default function AdminCoursesPage() {
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Duration</label>
+            <label htmlFor="course-duration" className="field-label">
+              Duration
+            </label>
             <input
+              id="course-duration"
               value={duration}
               onChange={(e) => setDuration(e.target.value)}
               placeholder="e.g. 12h 30m"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Category</label>
+            <label htmlFor="course-category" className="field-label">
+              Category
+            </label>
             <select
+              id="course-category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             >
-              <option value="HSC" className="bg-[#0a1512]">HSC</option>
-              <option value="SSC" className="bg-[#0a1512]">SSC</option>
-              <option value="Admission" className="bg-[#0a1512]">Admission</option>
+              <option value="HSC">HSC</option>
+              <option value="SSC">SSC</option>
+              <option value="Admission">Admission</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Subject</label>
+            <label htmlFor="course-subject" className="field-label">
+              Subject
+            </label>
             <input
+              id="course-subject"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="e.g. Physics"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Access type</label>
+            <label htmlFor="course-access" className="field-label">
+              Access type
+            </label>
             <select
+              id="course-access"
               value={access}
               onChange={(e) =>
                 setAccess(e.target.value as "free" | "paid" | "approval")
               }
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             >
-              <option value="free" className="bg-[#0a1512]">Free</option>
-              <option value="approval" className="bg-[#0a1512]">Approval required</option>
-              <option value="paid" className="bg-[#0a1512]">Paid</option>
+              <option value="free">Free</option>
+              <option value="approval">Approval required</option>
+              <option value="paid">Paid</option>
             </select>
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="course-image" className="field-label">
               Thumbnail image URL
             </label>
             <input
+              id="course-image"
               value={image}
               onChange={(e) => setImage(e.target.value)}
               placeholder="https://example.com/thumbnail.jpg"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
         </div>
 
         {image && (
           <div className="mt-4">
-            <span className="text-xs text-gray-400 block mb-1">Preview:</span>
+            <span className="field-label">Preview</span>
             <img
               src={image}
               alt="Course preview"
-              className="h-28 w-48 rounded-xl border border-white/15 object-cover bg-white/10"
+              className="h-28 w-48 rounded-2xl border border-foreground/15 bg-foreground/10 object-cover"
             />
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
             type="submit"
             disabled={saving}
-            className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+            className="glass-btn-primary px-5 py-2.5 text-sm"
           >
-            {saving ? "Saving..." : editingId ? "Update course" : "Add course"}
+            {saving
+              ? "Saving..."
+              : editingId
+                ? "Update course"
+                : "Add course"}
           </button>
 
           {editingId && (
             <button
               type="button"
               onClick={resetForm}
-              className="glass-button rounded-full px-5 py-2.5 text-sm"
+              className="glass-btn px-5 py-2.5 text-sm"
             >
               Cancel
             </button>
           )}
         </div>
 
-        {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 flex items-center gap-2 text-sm text-danger"
+          >
+            <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
       </form>
 
       {/* COURSE LIST */}
       {loading ? (
-        <p className="text-sm text-gray-400">Loading courses...</p>
+        <div className="glass-panel flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <Loader2
+            className="h-4 w-4 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          Loading courses...
+        </div>
       ) : courses.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] py-10 text-center text-sm text-gray-400">
+        <div className="glass-panel px-6 py-10 text-center text-sm text-muted">
           No courses yet. Add one above.
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {courses.map((course) => (
-            <div
+            <article
               key={course.id}
-              className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04]"
+              className={cn(
+                "glass-card overflow-hidden",
+                editingId === course.id && "border-primary/60 ring-1 ring-primary/40"
+              )}
             >
-              <div
-                className="h-36 bg-cover bg-center"
-                style={{ backgroundImage: `url("${course.image}")` }}
-              />
-              <div className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-bold">
-                      {course.title}
-                    </h3>
-                    <p className="text-[11px] text-gray-400 truncate">
-                      {course.creator} • {course.subject} • {course.duration}
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full border border-white/15 bg-black/40 px-2 py-0.5 text-[10px]">
-                    {course.category}
-                  </span>
+              <div className="relative h-36 w-full overflow-hidden">
+                {course.image ? (
+                  <img
+                    src={course.image}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="h-full w-full bg-foreground/[0.05]" />
+                )}
+                <div
+                  className="absolute inset-0 bg-linear-to-t from-background/85 via-background/10 to-transparent"
+                  aria-hidden="true"
+                />
+                <div className="absolute left-3 top-3">
+                  <AccessBadge access={course.access} short />
                 </div>
+                <span className="absolute right-3 top-3 rounded-full border border-foreground/15 bg-background/50 px-2.5 py-1 text-[11px] font-medium text-foreground backdrop-blur-md">
+                  {course.category}
+                </span>
+              </div>
 
-                <p className="mt-2 text-[11px]">
-                  {course.access === "free" && (
-                    <span className="text-emerald-400">● Free</span>
-                  )}
-                  {course.access === "approval" && (
-                    <span className="text-yellow-400">● Approval</span>
-                  )}
-                  {course.access === "paid" && (
-                    <span className="text-orange-400">● Paid</span>
-                  )}
+              <div className="p-4">
+                <h3 className="truncate font-display text-sm font-bold text-foreground">
+                  {course.title}
+                </h3>
+                <p className="mt-0.5 truncate text-[11px] text-muted">
+                  {course.creator} • {course.subject} • {course.duration}
                 </p>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Link
                     href={`/admin/courses/${course.id}`}
-                    className="glass-button-orange flex-1 rounded-full px-3 py-1.5 text-center text-xs font-bold"
+                    className="glass-btn-accent flex-1 px-3.5 py-2 text-xs"
                   >
+                    <ListVideo className="h-3.5 w-3.5" aria-hidden="true" />
                     Lessons
                   </Link>
                   <button
+                    type="button"
                     onClick={() => handleEdit(course)}
-                    className="glass-button rounded-full px-3 py-1.5 text-xs"
+                    className="glass-btn px-3.5 py-2 text-xs"
                   >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDelete(course.id, course.title)}
-                    className="rounded-full border border-red-400/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20"
+                    className="glass-btn-danger px-3.5 py-2 text-xs"
                   >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Delete
                   </button>
                 </div>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}

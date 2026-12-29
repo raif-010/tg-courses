@@ -9,7 +9,9 @@ import {
   deleteDoc,
   doc,
 } from "firebase/firestore";
+import { CircleAlert, Loader2, Pencil, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 type Creator = {
   id: string;
@@ -18,6 +20,20 @@ type Creator = {
   color: string;
   logo?: string;
 };
+
+async function fetchCreators(): Promise<Creator[]> {
+  const snap = await getDocs(collection(db, "creators"));
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      name: data.name ?? "",
+      initial: data.initial ?? "",
+      color: data.color ?? "#10a878",
+      logo: data.logo ?? "",
+    };
+  });
+}
 
 export default function AdminCreatorsPage() {
   const [creators, setCreators] = useState<Creator[]>([]);
@@ -32,30 +48,30 @@ export default function AdminCreatorsPage() {
   const [saving, setSaving] = useState(false);
 
   async function loadCreators() {
-    setLoading(true);
     try {
-      const snap = await getDocs(collection(db, "creators"));
-      const list: Creator[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          name: data.name ?? "",
-          initial: data.initial ?? "",
-          color: data.color ?? "#10a878",
-          logo: data.logo ?? "",
-        };
-      });
-      setCreators(list);
+      setCreators(await fetchCreators());
     } catch (err) {
       console.error(err);
       setError("Failed to load creators.");
-    } finally {
-      setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadCreators();
+    let active = true;
+    (async () => {
+      try {
+        const list = await fetchCreators();
+        if (active) setCreators(list);
+      } catch (err) {
+        console.error(err);
+        if (active) setError("Failed to load creators.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   function resetForm() {
@@ -124,92 +140,95 @@ export default function AdminCreatorsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-1">Creators</h1>
-      <p className="text-sm text-gray-400 mb-6">
-        Add, edit, or remove course creators and their logo URLs.
-      </p>
+      <AdminPageHeader
+        eyebrow="Course creators"
+        title="Creators"
+        description="Add, edit, or remove course creators and their logo URLs."
+      />
 
-      <form
-        onSubmit={handleSave}
-        className="mb-6 rounded-2xl border border-white/10 bg-white/[0.04] p-5"
-      >
-        <h2 className="text-lg font-semibold mb-4">
+      <form onSubmit={handleSave} className="glass-panel mb-6 p-5 sm:p-6">
+        <h2 className="mb-4 font-display text-base font-semibold text-foreground">
           {editingId ? "Edit creator" : "Add new creator"}
         </h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Name</label>
+            <label htmlFor="creator-name" className="field-label">
+              Name
+            </label>
             <input
+              id="creator-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. ACS"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="creator-initial" className="field-label">
               Initial (1 letter, fallback)
             </label>
             <input
+              id="creator-initial"
               value={initial}
               onChange={(e) => setInitial(e.target.value)}
               maxLength={2}
               placeholder="A"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="creator-color" className="field-label">
               Fallback color
             </label>
             <input
+              id="creator-color"
               type="color"
               value={color}
               onChange={(e) => setColor(e.target.value)}
-              className="h-[42px] w-full rounded-xl border border-white/15 bg-black/30 cursor-pointer"
+              className="glass-input h-[46px] cursor-pointer p-1"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="creator-logo" className="field-label">
               Logo image URL
             </label>
             <input
+              id="creator-logo"
               value={logo}
               onChange={(e) => setLogo(e.target.value)}
               placeholder="https://example.com/logo.png"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
         </div>
 
-        {/* Preview */}
         <div className="mt-4 flex items-center gap-3">
-          <span className="text-xs text-gray-400">Preview:</span>
+          <span className="field-label mb-0">Preview</span>
           {logo ? (
             <img
               src={logo}
               alt={name || "logo"}
-              className="h-12 w-12 rounded-full border border-white/20 object-cover bg-white/10"
+              className="h-12 w-12 rounded-xl border border-foreground/15 bg-foreground/10 object-cover"
             />
           ) : (
             <span
-              className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/30 text-lg font-black text-black"
-              style={{ backgroundColor: color }}
+              className="grid h-12 w-12 place-items-center rounded-xl border border-foreground/15 font-display text-lg font-bold"
+              style={{ backgroundColor: color, color: "var(--background)" }}
             >
               {(initial || name.charAt(0) || "?").toUpperCase()}
             </span>
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
             type="submit"
             disabled={saving}
-            className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+            className="glass-btn-primary px-5 py-2.5 text-sm"
           >
             {saving ? "Saving..." : editingId ? "Update" : "Add creator"}
           </button>
@@ -218,69 +237,90 @@ export default function AdminCreatorsPage() {
             <button
               type="button"
               onClick={resetForm}
-              className="glass-button rounded-full px-5 py-2.5 text-sm"
+              className="glass-btn px-5 py-2.5 text-sm"
             >
               Cancel
             </button>
           )}
         </div>
 
-        {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 flex items-center gap-2 text-sm text-danger"
+          >
+            <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
       </form>
 
       {loading ? (
-        <p className="text-sm text-gray-400">Loading creators...</p>
+        <div className="glass-panel flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <Loader2
+            className="h-4 w-4 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          Loading creators...
+        </div>
       ) : creators.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] py-10 text-center text-sm text-gray-400">
+        <div className="glass-panel px-6 py-10 text-center text-sm text-muted">
           No creators yet. Add one above.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {creators.map((creator) => (
-            <div
+            <article
               key={creator.id}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+              className="glass-card flex items-center justify-between gap-3 p-4"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
                 {creator.logo ? (
                   <img
                     src={creator.logo}
                     alt={creator.name}
-                    className="h-11 w-11 shrink-0 rounded-full border border-white/20 object-cover bg-white/10"
+                    className="h-11 w-11 shrink-0 rounded-xl border border-foreground/15 bg-foreground/10 object-cover"
                   />
                 ) : (
                   <span
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-white/30 text-lg font-black text-black"
-                    style={{ backgroundColor: creator.color }}
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-foreground/15 font-display text-base font-bold"
+                    style={{
+                      backgroundColor: creator.color,
+                      color: "var(--background)",
+                    }}
                   >
                     {creator.initial}
                   </span>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold">
+                  <p className="truncate font-display text-sm font-semibold text-foreground">
                     {creator.name}
                   </p>
-                  <p className="text-[11px] text-gray-400 truncate">
+                  <p className="mt-0.5 truncate text-[11px] text-muted">
                     {creator.logo ? "Image logo" : creator.color}
                   </p>
                 </div>
               </div>
 
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 gap-1.5">
                 <button
+                  type="button"
                   onClick={() => handleEdit(creator)}
-                  className="glass-button rounded-full px-3 py-1.5 text-xs"
+                  className="glass-icon-btn h-9 w-9"
+                  aria-label={`Edit ${creator.name}`}
                 >
-                  Edit
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDelete(creator.id, creator.name)}
-                  className="rounded-full border border-red-400/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20"
+                  className="glass-icon-btn h-9 w-9 text-danger hover:border-danger/60"
+                  aria-label={`Delete ${creator.name}`}
                 >
-                  Delete
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}
