@@ -1,5 +1,7 @@
 "use client";
 
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { useEffect, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -23,6 +25,29 @@ type Creator = {
   initial: string;
   color: string;
   logo?: string;
+};
+
+type Banner = {
+  id?: string;
+  title: string;
+  highlight: string;
+  subtitle: string;
+  details: string;
+  tag: string;
+  course: string;
+  image: string;
+};
+
+type ProgressItem = {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  courseImage?: string;
+  lessonId?: string;
+  lessonTitle?: string;
+  currentTime?: number;
+  duration?: number;
+  updatedAt?: any;
 };
 
 const fallbackCourses: Course[] = [
@@ -81,7 +106,7 @@ const fallbackCreators: Creator[] = [
   { name: "Chinmoy's", initial: "C", color: "#dc263e" },
 ];
 
-const slides = [
+const fallbackBanners: Banner[] = [
   {
     title: "Engineering Physics",
     highlight: "Batch",
@@ -129,6 +154,17 @@ const slides = [
   },
 ];
 
+function formatTime(sec?: number) {
+  const s0 = Math.max(0, Math.floor(sec || 0));
+  const s = s0 % 60;
+  const m = Math.floor((s0 / 60) % 60);
+  const h = Math.floor(s0 / 3600);
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export default function Home() {
   const [slide, setSlide] = useState(0);
   const [category, setCategory] = useState("All");
@@ -139,6 +175,48 @@ export default function Home() {
   const [loadingCourses, setLoadingCourses] = useState(true);
 
   const [creators, setCreators] = useState<Creator[]>(fallbackCreators);
+
+  const [banners, setBanners] = useState<Banner[]>(fallbackBanners);
+
+  // Logged-in user state
+  const [user, setUser] = useState<{ uid: string } | null>(null);
+  const [progressList, setProgressList] = useState<ProgressItem[]>([]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u ? { uid: u.uid } : null);
+      if (!u) {
+        setProgressList([]);
+        return;
+      }
+      try {
+        const snap = await getDocs(collection(db, "users", u.uid, "progress"));
+        const list: ProgressItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            courseId: data.courseId ?? d.id,
+            courseTitle: data.courseTitle ?? "Course",
+            courseImage: data.courseImage ?? "",
+            lessonId: data.lessonId ?? "",
+            lessonTitle: data.lessonTitle ?? "",
+            currentTime: Number(data.currentTime ?? 0),
+            duration: Number(data.duration ?? 0),
+            updatedAt: data.updatedAt,
+          };
+        });
+        list.sort((a, b) => {
+          const at = a.updatedAt?.toMillis?.() ?? 0;
+          const bt = b.updatedAt?.toMillis?.() ?? 0;
+          return bt - at;
+        });
+        setProgressList(list);
+      } catch (err) {
+        console.error("Failed to load continue watching:", err);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     async function loadCourses() {
@@ -175,11 +253,35 @@ export default function Home() {
       }
     }
 
+    async function loadBanners() {
+      try {
+        const snap = await getDocs(collection(db, "banners"));
+        const list: Banner[] = snap.docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            title: data.title ?? "",
+            highlight: data.highlight ?? "",
+            subtitle: data.subtitle ?? "",
+            details: data.details ?? "",
+            tag: data.tag ?? "",
+            course: data.course ?? "",
+            image: data.image ?? "",
+          };
+        });
+        if (list.length > 0) setBanners(list);
+      } catch (err) {
+        console.error("Failed to load banners from Firestore:", err);
+      }
+    }
+
     loadCourses();
     loadCreators();
+    loadBanners();
   }, []);
 
-  const current = slides[slide];
+  const activeSlides = banners.length > 0 ? banners : fallbackBanners;
+  const current = activeSlides[slide % activeSlides.length];
 
   const filteredCourses = courses.filter((course) => {
     const matchesCategory =
@@ -195,11 +297,13 @@ export default function Home() {
   });
 
   function nextSlide() {
-    setSlide((old) => (old + 1) % slides.length);
+    setSlide((old) => (old + 1) % activeSlides.length);
   }
 
   function previousSlide() {
-    setSlide((old) => (old - 1 + slides.length) % slides.length);
+    setSlide(
+      (old) => (old - 1 + activeSlides.length) % activeSlides.length
+    );
   }
 
   function getCreatorLogo(creatorName: string) {
@@ -261,12 +365,23 @@ export default function Home() {
             </a>
           </nav>
 
-          <Link
-            href="/login"
-            className="glass-button rounded-full px-5 py-2.5 text-sm"
-          >
-            ⇥ Log in
-          </Link>
+          {user ? (
+            <div className="flex items-center gap-2">
+              <Link
+                href="/dashboard"
+                className="glass-button rounded-full px-4 py-2 text-sm"
+              >
+                🎓 Dashboard
+              </Link>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="glass-button rounded-full px-5 py-2.5 text-sm"
+            >
+              ⇥ Log in
+            </Link>
+          )}
         </div>
       </header>
 
@@ -305,14 +420,18 @@ export default function Home() {
 
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
-                  href={`/login?course=${current.course}`}
+                  href={
+                    user
+                      ? `/courses/${current.course}`
+                      : `/login?course=${current.course}`
+                  }
                   className="glass-button-orange rounded-full px-5 py-3 text-sm font-bold"
                 >
                   ▶ Open Course ›
                 </Link>
 
                 <Link
-                  href="/login"
+                  href={user ? "/dashboard" : "/login"}
                   className="glass-button rounded-full px-5 py-3 text-sm font-semibold"
                 >
                   ♡ Save to Dashboard
@@ -339,9 +458,9 @@ export default function Home() {
           </button>
 
           <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
-            {slides.map((item, index) => (
+            {activeSlides.map((item, index) => (
               <button
-                key={item.title}
+                key={item.id ?? item.title}
                 onClick={() => setSlide(index)}
                 aria-label={`Show slide ${index + 1}`}
                 className={`h-3 w-3 rounded-full transition ${
@@ -353,6 +472,73 @@ export default function Home() {
             ))}
           </div>
         </section>
+
+        {/* CONTINUE WATCHING — directly under the banner */}
+        {user && progressList.length > 0 && (
+          <section>
+            <h2 className="mb-2 border-l-4 border-orange-500 pl-3 text-lg font-bold">
+              Continue Watching
+            </h2>
+
+            <div className="flex gap-4 overflow-x-auto pb-2">
+              {progressList.map((p) => {
+                const pct =
+                  p.duration && p.duration > 0
+                    ? Math.min(
+                        100,
+                        Math.round(((p.currentTime || 0) / p.duration) * 100)
+                      )
+                    : 0;
+                return (
+                  <Link
+                    key={p.courseId}
+                    href={`/courses/${p.courseId}`}
+                    className="group relative w-72 shrink-0 overflow-hidden rounded-[18px] border border-white/15 bg-gradient-to-b from-emerald-900/30 to-black/70 shadow-lg backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-orange-400/70"
+                  >
+                    <div
+                      className="relative h-36 bg-cover bg-center"
+                      style={{
+                        backgroundImage: `url("${
+                          p.courseImage ||
+                          "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700"
+                        }")`,
+                      }}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+
+                      <span className="absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-sm text-white backdrop-blur-md transition group-hover:scale-110">
+                        ▶
+                      </span>
+
+                      <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
+                        {formatTime(p.currentTime)}
+                      </span>
+                    </div>
+
+                    <div className="h-1 w-full bg-white/10">
+                      <div
+                        className="h-full bg-orange-500 shadow-[0_0_8px_#f97316]"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="p-3">
+                      <p className="truncate text-sm font-bold">
+                        {p.courseTitle}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-orange-300">
+                        ▶ {p.lessonTitle || "Resume lesson"}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-gray-400">
+                        Continue watching • {pct}% done
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* CREATORS */}
         <section>
@@ -509,7 +695,11 @@ export default function Home() {
                       </div>
 
                       <Link
-                        href={`/login?course=${course.id}`}
+                        href={
+                          user
+                            ? `/courses/${course.id}`
+                            : `/login?course=${course.id}`
+                        }
                         className="glass-button-orange shrink-0 rounded-full px-3 py-2 text-[10px] font-bold"
                       >
                         View Course ›

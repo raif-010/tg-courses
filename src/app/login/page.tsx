@@ -8,7 +8,8 @@ import {
   signInWithPopup,
   sendPasswordResetEmail,
 } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
@@ -21,6 +22,23 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  async function ensureUserDoc(u: {
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+  }) {
+    const ref = doc(db, "users", u.uid);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        email: u.email ?? "",
+        displayName: u.displayName ?? u.email?.split("@")[0] ?? "Student",
+        role: "student",
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
   async function handleEmailAuth(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -28,12 +46,14 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      let cred;
       if (isRegister) {
-        await createUserWithEmailAndPassword(auth, email, password);
+        cred = await createUserWithEmailAndPassword(auth, email, password);
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
+        cred = await signInWithEmailAndPassword(auth, email, password);
       }
 
+      await ensureUserDoc(cred.user);
       router.push("/");
     } catch (err: unknown) {
       const errorMessage =
@@ -51,7 +71,8 @@ export default function LoginPage() {
 
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider);
+      await ensureUserDoc(cred.user);
       router.push("/");
     } catch (err: unknown) {
       const errorMessage =
@@ -84,7 +105,6 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen bg-[#080d0c] text-white flex items-center justify-center px-5 py-12">
       <div className="w-full max-w-md">
-
         <div className="text-center mb-9">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/10 border border-white/15 mb-5">
             <span className="text-2xl font-bold text-orange-400">TG</span>
@@ -100,7 +120,6 @@ export default function LoginPage() {
         </div>
 
         <div className="rounded-3xl border border-white/10 bg-white/[0.04] backdrop-blur-xl p-7 shadow-2xl">
-
           <h2 className="text-2xl font-semibold mb-2">
             {isRegister ? "Create account" : "Welcome back"}
           </h2>
@@ -112,7 +131,6 @@ export default function LoginPage() {
           </p>
 
           <form onSubmit={handleEmailAuth} className="space-y-5">
-
             <div>
               <label className="block text-sm text-gray-300 mb-2">
                 Email address
@@ -164,7 +182,6 @@ export default function LoginPage() {
                   ? "Create account"
                   : "Log in"}
             </button>
-
           </form>
 
           <div className="flex items-center gap-4 my-6">
@@ -209,13 +226,11 @@ export default function LoginPage() {
               {isRegister ? "Log in" : "Sign up"}
             </button>
           </p>
-
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-7">
           © 2026 TG Courses. All rights reserved.
         </p>
-
       </div>
     </main>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
@@ -9,6 +10,7 @@ import { auth, db } from "@/lib/firebase";
 
 const navItems = [
   { href: "/admin", label: "📊 Dashboard" },
+  { href: "/admin/banner", label: "🖼 Banner" },
   { href: "/admin/creators", label: "👤 Creators" },
   { href: "/admin/courses", label: "📚 Courses" },
   { href: "/admin/users", label: "🎓 Users" },
