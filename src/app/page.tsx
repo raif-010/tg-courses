@@ -1,10 +1,24 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import Link from "next/link";
 
-const courses = [
+type Course = {
+  id: string;
+  title: string;
+  creator: string;
+  initial: string;
+  duration: string;
+  category: string;
+  subject: string;
+  access: "free" | "paid" | "approval";
+  image: string;
+};
+
+const fallbackCourses: Course[] = [
   {
     id: "engineering-mathematics",
     title: "Engineering Mathematics",
@@ -113,6 +127,26 @@ export default function Home() {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
+    const [courses, setCourses] = useState<Course[]>(fallbackCourses);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+
+  useEffect(() => {
+    async function loadCourses() {
+      try {
+        const snap = await getDocs(collection(db, "courses"));
+        const list: Course[] = snap.docs.map((doc) => {
+          const data = doc.data() as Omit<Course, "id">;
+          return { id: doc.id, ...data };
+        });
+        if (list.length > 0) setCourses(list);
+      } catch (err) {
+        console.error("Failed to load courses from Firestore:", err);
+      } finally {
+        setLoadingCourses(false);
+      }
+    }
+    loadCourses();
+  }, []);
 
   const current = slides[slide];
 
@@ -489,7 +523,13 @@ export default function Home() {
 
           </div>
 
-          {filteredCourses.length === 0 && (
+          {loadingCourses && (
+  <div className="rounded-2xl border border-white/10 bg-white/5 py-6 text-center text-xs text-gray-400">
+    Loading courses...
+  </div>
+)}
+
+{!loadingCourses && filteredCourses.length === 0 && (
             <div className="rounded-2xl border border-white/10 bg-white/5 py-12 text-center text-gray-400 backdrop-blur-xl">
               No courses found.
             </div>
