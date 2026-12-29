@@ -697,6 +697,16 @@ function CoursePageContent() {
                 courseTitle={course.title}
                 courseImage={course.image}
                 resume={savedProgress}
+                previousLesson={
+                  activeLessonIndex > 0 ? lessons[activeLessonIndex - 1] : null
+                }
+                nextLesson={
+                  activeLessonIndex >= 0 &&
+                  activeLessonIndex < lessons.length - 1
+                    ? lessons[activeLessonIndex + 1]
+                    : null
+                }
+                onSelectLesson={setSelectedLessonId}
               />
 
               {activeLesson && (
