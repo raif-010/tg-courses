@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
@@ -17,9 +18,37 @@ import PlayerControls from "./player/PlayerControls";
 
 const HOLD_DELAY_MS = 350;
 const HOLD_RELEASE_ANIMATION_MS = 220;
-const AUTO_HIDE_MS = 2800;
+const HOLD_AUTO_HIDE_MS = 1000;
+const AUTO_HIDE_MS = 3000;
 
 type HoldPhase = "idle" | "on" | "off";
+
+type LockableOrientation = ScreenOrientation & {
+  lock?: (orientation: string) => Promise<void>;
+  unlock?: () => void;
+};
+
+function isHandheldDevice() {
+  if (typeof window === "undefined") return false;
+  const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+  return coarsePointer && navigator.maxTouchPoints > 0;
+}
+
+function isPortraitHandheld() {
+  if (typeof window === "undefined") return false;
+  return isHandheldDevice() && window.innerHeight > window.innerWidth;
+}
+
+function subscribeToOrientation(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  window.addEventListener("orientationchange", onChange);
+  screen.orientation?.addEventListener("change", onChange);
+  return () => {
+    window.removeEventListener("resize", onChange);
+    window.removeEventListener("orientationchange", onChange);
+    screen.orientation?.removeEventListener("change", onChange);
+  };
+}
 
 export type SavedLessonProgress = {
   lessonId: string | null;
@@ -84,22 +113,31 @@ export default function LessonPlayer({
   const [quality, setQualityState] = useState("auto");
   const [qualityLevels, setQualityLevels] = useState<string[]>([]);
   const [holdPhase, setHoldPhase] = useState<HoldPhase>("idle");
+  const [holdIndicatorVisible, setHoldIndicatorVisible] = useState(true);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
+  const portraitHandheld = useSyncExternalStore(
+    subscribeToOrientation,
+    isPortraitHandheld,
+    () => false
+  );
 
   const playingLikeRef = useRef(false);
   const controlsVisibleRef = useRef(true);
   const menuOpenRef = useRef(false);
   const holdActiveRef = useRef(false);
+  const holdIndicatorVisibleRef = useRef(true);
   const scrubbingRef = useRef(false);
+  const pseudoFullscreenRef = useRef(false);
   const wasHiddenAtPressRef = useRef(false);
   const suppressClickRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdOffTimerRef = useRef<number | null>(null);
+  const holdAutoHideTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastPointerMoveRef = useRef(0);
 
@@ -114,6 +152,7 @@ export default function LessonPlayer({
   const ended = playerState === YT_STATE.ENDED;
   const silent = muted || volume === 0;
   const isFullscreen = nativeFullscreen || pseudoFullscreen;
+  const rotatedFallback = isFullscreen && portraitHandheld;
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -122,24 +161,45 @@ export default function LessonPlayer({
     }
   }, []);
 
-  const scheduleHide = useCallback(() => {
-    clearHideTimer();
+  const canAutoHide = useCallback(() => {
+    if (!playingLikeRef.current) return false;
     if (
-      !playingLikeRef.current ||
       menuOpenRef.current ||
       holdActiveRef.current ||
-      scrubbingRef.current
+      scrubbingRef.current ||
+      activePointerIdRef.current !== null
     ) {
-      return;
+      return false;
     }
+    // Keep the bar up while keyboard focus is inside it; mouse clicks do not
+    // match :focus-visible, so pointer interactions still auto-hide normally.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest(".tg-player-bar")) {
+      let keyboardFocused = false;
+      try {
+        keyboardFocused = focused.matches(":focus-visible");
+      } catch {
+        keyboardFocused = false;
+      }
+      if (keyboardFocused) return false;
+    }
+    return true;
+  }, []);
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer();
+    if (!canAutoHide()) return;
     hideTimerRef.current = window.setTimeout(() => {
       hideTimerRef.current = null;
+      if (!canAutoHide()) return;
       controlsVisibleRef.current = false;
       setControlsVisible(false);
     }, AUTO_HIDE_MS);
-  }, [clearHideTimer]);
+  }, [canAutoHide, clearHideTimer]);
 
   const showControls = useCallback(() => {
+    // While 2x is held the chrome stays out of the way until release.
+    if (holdActiveRef.current) return;
     controlsVisibleRef.current = true;
     setControlsVisible(true);
     scheduleHide();
@@ -156,25 +216,47 @@ export default function LessonPlayer({
     clearHoldTimer();
     if (!holdActiveRef.current) return;
     holdActiveRef.current = false;
+    if (holdAutoHideTimerRef.current !== null) {
+      window.clearTimeout(holdAutoHideTimerRef.current);
+      holdAutoHideTimerRef.current = null;
+    }
     try {
       playerRef.current?.setPlaybackRate(rateRef.current);
     } catch {
       // The player can be gone while the lesson is being swapped.
     }
+
     if (holdOffTimerRef.current !== null) {
       window.clearTimeout(holdOffTimerRef.current);
-    }
-    setHoldPhase("off");
-    holdOffTimerRef.current = window.setTimeout(() => {
       holdOffTimerRef.current = null;
+    }
+    if (holdIndicatorVisibleRef.current) {
+      setHoldPhase("off");
+      holdOffTimerRef.current = window.setTimeout(() => {
+        holdOffTimerRef.current = null;
+        holdIndicatorVisibleRef.current = false;
+        setHoldIndicatorVisible(false);
+        setHoldPhase("idle");
+      }, HOLD_RELEASE_ANIMATION_MS);
+    } else {
+      setHoldIndicatorVisible(false);
       setHoldPhase("idle");
-    }, HOLD_RELEASE_ANIMATION_MS);
-  }, [clearHoldTimer]);
+    }
+
+    controlsVisibleRef.current = true;
+    setControlsVisible(true);
+    scheduleHide();
+  }, [clearHoldTimer, scheduleHide]);
 
   const beginHold = useCallback(() => {
     if (holdActiveRef.current) return;
     const player = playerRef.current;
     if (!player || !playingLikeRef.current) return;
+
+    if (holdOffTimerRef.current !== null) {
+      window.clearTimeout(holdOffTimerRef.current);
+      holdOffTimerRef.current = null;
+    }
 
     holdActiveRef.current = true;
     try {
@@ -184,14 +266,25 @@ export default function LessonPlayer({
       return;
     }
 
-    if (holdOffTimerRef.current !== null) {
-      window.clearTimeout(holdOffTimerRef.current);
-      holdOffTimerRef.current = null;
-    }
     clearHideTimer();
     controlsVisibleRef.current = true;
     setControlsVisible(true);
+    holdIndicatorVisibleRef.current = true;
+    setHoldIndicatorVisible(true);
     setHoldPhase("on");
+
+    if (holdAutoHideTimerRef.current !== null) {
+      window.clearTimeout(holdAutoHideTimerRef.current);
+    }
+    // Let the 2x confirmation read, then clear all chrome while the hold lasts.
+    holdAutoHideTimerRef.current = window.setTimeout(() => {
+      holdAutoHideTimerRef.current = null;
+      if (!holdActiveRef.current) return;
+      controlsVisibleRef.current = false;
+      setControlsVisible(false);
+      holdIndicatorVisibleRef.current = false;
+      setHoldIndicatorVisible(false);
+    }, HOLD_AUTO_HIDE_MS);
   }, [clearHideTimer]);
 
   const togglePlay = useCallback(() => {
@@ -326,9 +419,10 @@ export default function LessonPlayer({
   const finishPress = useCallback(
     (pointerId: number | null) => {
       clearHoldTimer();
-      releaseHold();
+      // Clear the press lock first so the post-release hide timer can arm.
       activePointerIdRef.current = null;
       pressStartRef.current = null;
+      releaseHold();
       const overlay = overlayRef.current;
       if (pointerId !== null && overlay?.hasPointerCapture(pointerId)) {
         try {
@@ -432,30 +526,72 @@ export default function LessonPlayer({
     showControls();
   };
 
+  const unlockOrientation = useCallback(() => {
+    try {
+      const orientation = screen.orientation as LockableOrientation | undefined;
+      orientation?.unlock?.();
+    } catch {
+      // Orientation unlocking is best-effort; some browsers do not expose it.
+    }
+  }, []);
+
+  const lockLandscape = useCallback(async () => {
+    try {
+      const orientation = screen.orientation as LockableOrientation | undefined;
+      if (!orientation || typeof orientation.lock !== "function") return;
+      await orientation.lock("landscape");
+    } catch {
+      // Locking requires browser support and an active fullscreen session.
+    }
+  }, []);
+
+  const enterPseudoFullscreen = useCallback(() => {
+    pseudoFullscreenRef.current = true;
+    setPseudoFullscreen(true);
+  }, []);
+
+  const exitPseudoFullscreen = useCallback(() => {
+    pseudoFullscreenRef.current = false;
+    setPseudoFullscreen(false);
+    unlockOrientation();
+  }, [unlockOrientation]);
+
   const toggleFullscreen = useCallback(() => {
     const shell = shellRef.current;
     if (!shell) return;
     showControls();
 
     if (document.fullscreenElement === shell) {
+      unlockOrientation();
       void document.exitFullscreen().catch(() => {});
       return;
     }
-    if (pseudoFullscreen) {
-      setPseudoFullscreen(false);
+    if (pseudoFullscreenRef.current) {
+      exitPseudoFullscreen();
       return;
     }
 
     if (typeof shell.requestFullscreen === "function") {
       try {
-        void shell.requestFullscreen().catch(() => setPseudoFullscreen(true));
+        shell
+          .requestFullscreen()
+          .then(() => {
+            void lockLandscape();
+          })
+          .catch(() => enterPseudoFullscreen());
         return;
       } catch {
         // Fall back to the in-page fullscreen presentation below.
       }
     }
-    setPseudoFullscreen(true);
-  }, [pseudoFullscreen, showControls]);
+    enterPseudoFullscreen();
+  }, [
+    enterPseudoFullscreen,
+    exitPseudoFullscreen,
+    lockLandscape,
+    showControls,
+    unlockOrientation,
+  ]);
 
   const handlePrevious = () => {
     if (!previousLesson || !onSelectLesson) return;
@@ -467,10 +603,15 @@ export default function LessonPlayer({
     onSelectLesson(nextLesson.id);
   };
 
-  // Auto-hide: visible whenever paused, holding, scrubbing, or a menu is open.
+  // Auto-hide: visible whenever paused, scrubbing, or a menu is open. A hold
+  // manages its own hide timer so the 2x gesture is never cut short.
   useEffect(() => {
     playingLikeRef.current = playingLike;
-    if (!playingLike || menuOpen || holdActiveRef.current || scrubbingRef.current) {
+    if (holdActiveRef.current) {
+      clearHideTimer();
+      return;
+    }
+    if (!playingLike || menuOpen || scrubbingRef.current) {
       clearHideTimer();
       controlsVisibleRef.current = true;
       setControlsVisible(true);
@@ -479,37 +620,97 @@ export default function LessonPlayer({
     }
   }, [playingLike, menuOpen, holdPhase, clearHideTimer, scheduleHide]);
 
-  // Fullscreen state changes (including Esc).
+  // Fullscreen state changes (including Esc and the Android back gesture).
   useEffect(() => {
-    const handleChange = () =>
-      setNativeFullscreen(document.fullscreenElement === shellRef.current);
+    const handleChange = () => {
+      const active = document.fullscreenElement === shellRef.current;
+      setNativeFullscreen(active);
+      if (active) {
+        void lockLandscape();
+        showControls();
+      } else {
+        unlockOrientation();
+      }
+    };
     document.addEventListener("fullscreenchange", handleChange);
     return () => document.removeEventListener("fullscreenchange", handleChange);
-  }, []);
+  }, [lockLandscape, showControls, unlockOrientation]);
 
   // In-page fullscreen fallback for browsers without element fullscreen.
   useEffect(() => {
     if (!pseudoFullscreen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    // Ancestors with backdrop-filter, transforms, or containment become the
+    // containing block for fixed children. Neutralize them while the in-page
+    // fullscreen overlay is open so it can cover the entire viewport.
+    const containingBlockProps: Array<[string, string]> = [
+      ["transform", "none"],
+      ["filter", "none"],
+      ["backdrop-filter", "none"],
+      ["-webkit-backdrop-filter", "none"],
+      ["perspective", "none"],
+      ["contain", "none"],
+      ["container-type", "normal"],
+      ["will-change", "auto"],
+    ];
+    const savedAncestors: Array<{
+      element: HTMLElement;
+      props: Array<[string, string, string]>;
+    }> = [];
+    let ancestor = shellRef.current?.parentElement ?? null;
+    while (ancestor && ancestor !== document.body) {
+      const saved: Array<[string, string, string]> = [];
+      for (const [prop, value] of containingBlockProps) {
+        saved.push([
+          prop,
+          ancestor.style.getPropertyValue(prop),
+          ancestor.style.getPropertyPriority(prop),
+        ]);
+        ancestor.style.setProperty(prop, value, "important");
+      }
+      savedAncestors.push({ element: ancestor, props: saved });
+      ancestor = ancestor.parentElement;
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPseudoFullscreen(false);
+      if (event.key === "Escape") exitPseudoFullscreen();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
+      for (const { element, props } of savedAncestors) {
+        for (const [prop, value, priority] of props) {
+          if (value) element.style.setProperty(prop, value, priority);
+          else element.style.removeProperty(prop);
+        }
+      }
       window.removeEventListener("keydown", handleKeyDown);
+      unlockOrientation();
     };
-  }, [pseudoFullscreen]);
+  }, [pseudoFullscreen, exitPseudoFullscreen, unlockOrientation]);
+
+  // Release orientation lock when the player leaves the page.
+  useEffect(() => {
+    return () => {
+      try {
+        const orientation = screen.orientation as LockableOrientation | undefined;
+        orientation?.unlock?.();
+      } catch {
+        // Nothing to release.
+      }
+    };
+  }, []);
 
   // Release a hold if the window loses focus while the pointer is down.
   useEffect(() => {
     const abortPress = () => {
       if (activePointerIdRef.current === null && !holdActiveRef.current) return;
       clearHoldTimer();
-      releaseHold();
       activePointerIdRef.current = null;
       pressStartRef.current = null;
+      releaseHold();
       suppressClickRef.current = true;
     };
     const handleVisibility = () => {
@@ -529,6 +730,9 @@ export default function LessonPlayer({
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (holdOffTimerRef.current !== null) {
         window.clearTimeout(holdOffTimerRef.current);
+      }
+      if (holdAutoHideTimerRef.current !== null) {
+        window.clearTimeout(holdAutoHideTimerRef.current);
       }
       if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
     };
@@ -552,11 +756,19 @@ export default function LessonPlayer({
       window.clearTimeout(holdOffTimerRef.current);
       holdOffTimerRef.current = null;
     }
+    if (holdAutoHideTimerRef.current !== null) {
+      window.clearTimeout(holdAutoHideTimerRef.current);
+      holdAutoHideTimerRef.current = null;
+    }
     clearHoldTimer();
     clearHideTimer();
     holdActiveRef.current = false;
     playingLikeRef.current = false;
     scrubbingRef.current = false;
+    activePointerIdRef.current = null;
+    pressStartRef.current = null;
+    holdIndicatorVisibleRef.current = true;
+    setHoldIndicatorVisible(true);
     setHoldPhase("idle");
     setReady(false);
     setHasStarted(false);
@@ -783,6 +995,10 @@ export default function LessonPlayer({
         window.clearTimeout(holdOffTimerRef.current);
         holdOffTimerRef.current = null;
       }
+      if (holdAutoHideTimerRef.current !== null) {
+        window.clearTimeout(holdAutoHideTimerRef.current);
+        holdAutoHideTimerRef.current = null;
+      }
       holdActiveRef.current = false;
 
       if (player) {
@@ -832,7 +1048,13 @@ export default function LessonPlayer({
         )}
         onPointerMove={handleShellPointerMove}
       >
-        {showCustomPlayer ? (
+        <div
+          className={cn(
+            "tg-player-stage",
+            rotatedFallback && "tg-player-stage--rotated"
+          )}
+        >
+          {showCustomPlayer ? (
           <>
             <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
               <div
@@ -915,6 +1137,8 @@ export default function LessonPlayer({
             {holdPhase !== "idle" && (
               <div
                 className="tg-hold-indicator"
+                data-visible={holdIndicatorVisible ? "true" : "false"}
+                aria-hidden={holdIndicatorVisible ? undefined : true}
                 role="status"
                 aria-live="polite"
               >
@@ -985,6 +1209,7 @@ export default function LessonPlayer({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

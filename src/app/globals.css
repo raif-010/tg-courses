@@ -377,17 +377,42 @@
     aspect-ratio: auto;
     width: 100%;
     height: 100%;
-    border-radius: 0;
+    border-radius: 0 !important;
   }
 
-  .tg-player-shell--pseudo {
-    position: fixed;
-    inset: 0;
+  .tg-player-shell.tg-player-shell--pseudo {
+    position: fixed !important;
+    inset: 0 !important;
     z-index: 70;
-    width: 100vw;
-    height: 100dvh;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
     aspect-ratio: auto;
+    border-radius: 0 !important;
+  }
+
+  .tg-player-stage {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  /* Portrait phones that cannot lock orientation get a rotated landscape
+     stage. The fullscreen shell itself stays put: the browser's fullscreen
+     rules pin it to the viewport, so the rotation lives on this inner layer. */
+  .tg-player-stage--rotated {
+    position: fixed;
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 100vh;
+    height: 100vw;
+    width: 100dvh;
     border-radius: 0;
+    overflow: hidden;
+    background-color: var(--background);
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center;
   }
 
   .tg-player-poster {
@@ -1129,6 +1154,11 @@
     display: grid;
     place-items: center;
     pointer-events: none;
+    transition: opacity 0.28s ease;
+  }
+
+  .tg-hold-indicator[data-visible="false"] {
+    opacity: 0;
   }
 
   .tg-hold-pill {
