@@ -18,15 +18,19 @@ import { auth } from "@/lib/firebase";
 import Brand from "@/components/ui/Brand";
 import { cn } from "@/lib/utils";
 
-type SiteHeaderProps = {
-  onShowCourses?: () => void;
-  onShowFree?: () => void;
-};
+const navItems = [
+  { href: "/", label: "Home", icon: Home },
+  { href: "/courses", label: "Courses", icon: BookOpen },
+  { href: "/free", label: "Free", icon: Gift },
+  { href: "/contact", label: "Contact", icon: Mail },
+] as const;
 
-function SiteHeaderInner({
-  onShowCourses,
-  onShowFree,
-}: SiteHeaderProps) {
+function isActivePath(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function SiteHeaderInner() {
   const pathname = usePathname();
   const [user, setUser] = useState<{ uid: string } | null>(null);
   const [menu, setMenu] = useState({ open: false, path: pathname });
@@ -52,18 +56,6 @@ function SiteHeaderInner({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const showCourses = () => {
-    setOpen(false);
-    onShowCourses?.();
-  };
-
-  const showFree = () => {
-    setOpen(false);
-    onShowFree?.();
-  };
-
-  const contactHref = "mailto:support@tgcourses.com";
-
   return (
     <header className="sticky top-0 z-50 px-3 pt-3 sm:px-6">
       <div className="mx-auto max-w-6xl">
@@ -71,39 +63,25 @@ function SiteHeaderInner({
           <Brand />
 
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
-            <Link
-              href="/"
-              className={cn("nav-link", pathname === "/" && "nav-link-active")}
-            >
-              <Home className="h-4 w-4" aria-hidden="true" />
-              Home
-            </Link>
-            {onShowCourses ? (
-              <button type="button" className="nav-link" onClick={showCourses}>
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                Courses
-              </button>
-            ) : (
-              <Link href="/#courses" className="nav-link">
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                Courses
-              </Link>
-            )}
-            {onShowFree ? (
-              <button type="button" className="nav-link" onClick={showFree}>
-                <Gift className="h-4 w-4" aria-hidden="true" />
-                Free
-              </button>
-            ) : (
-              <Link href="/#courses" className="nav-link">
-                <Gift className="h-4 w-4" aria-hidden="true" />
-                Free
-              </Link>
-            )}
-            <a href={contactHref} className="nav-link">
-              <Mail className="h-4 w-4" aria-hidden="true" />
-              Contact
-            </a>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={
+                    isActivePath(pathname, item.href) ? "page" : undefined
+                  }
+                  className={cn(
+                    "nav-link",
+                    isActivePath(pathname, item.href) && "nav-link-active"
+                  )}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
 
           <div className="hidden items-center gap-2 md:flex">
@@ -157,36 +135,22 @@ function SiteHeaderInner({
             className="glass-panel animate-fade-in mt-2 p-2 md:hidden"
           >
             <nav aria-label="Mobile" className="flex flex-col gap-0.5">
-              <Link href="/" className="mobile-link" onClick={() => setOpen(false)}>
-                <Home className="h-4 w-4" aria-hidden="true" />
-                Home
-              </Link>
-              {onShowCourses ? (
-                <button type="button" className="mobile-link" onClick={showCourses}>
-                  <BookOpen className="h-4 w-4" aria-hidden="true" />
-                  Courses
-                </button>
-              ) : (
-                <Link href="/#courses" className="mobile-link" onClick={() => setOpen(false)}>
-                  <BookOpen className="h-4 w-4" aria-hidden="true" />
-                  Courses
-                </Link>
-              )}
-              {onShowFree ? (
-                <button type="button" className="mobile-link" onClick={showFree}>
-                  <Gift className="h-4 w-4" aria-hidden="true" />
-                  Free
-                </button>
-              ) : (
-                <Link href="/#courses" className="mobile-link" onClick={() => setOpen(false)}>
-                  <Gift className="h-4 w-4" aria-hidden="true" />
-                  Free
-                </Link>
-              )}
-              <a href={contactHref} className="mobile-link">
-                <Mail className="h-4 w-4" aria-hidden="true" />
-                Contact
-              </a>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = isActivePath(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn("mobile-link", active && "nav-link-active")}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    {item.label}
+                  </Link>
+                );
+              })}
               {user ? (
                 <Link
                   href="/dashboard"
@@ -230,10 +194,10 @@ function SiteHeaderFallback() {
   );
 }
 
-export default function SiteHeader(props: SiteHeaderProps) {
+export default function SiteHeader() {
   return (
     <Suspense fallback={<SiteHeaderFallback />}>
-      <SiteHeaderInner {...props} />
+      <SiteHeaderInner />
     </Suspense>
   );
 }

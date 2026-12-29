@@ -503,7 +503,7 @@ function CoursePageContent() {
                 ? courseError
                 : "This course may have been removed, or the link may be incorrect."}
             </p>
-            <Link href="/#courses" className="glass-btn-primary mt-1 px-6 py-3.5">
+            <Link href="/courses" className="glass-btn-primary mt-1 px-6 py-3.5">
               Browse courses
             </Link>
           </div>

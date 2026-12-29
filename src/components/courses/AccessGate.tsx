@@ -104,7 +104,7 @@ export default function AccessGate({
               Go to dashboard
             </Link>
             <Link
-              href="/#courses"
+              href="/courses"
               className="glass-btn w-full px-6 py-3.5 sm:w-auto"
             >
               Browse other courses
@@ -130,7 +130,7 @@ export default function AccessGate({
                   : "Request access"}
             </button>
             <Link
-              href={isRejected ? "/dashboard" : "/#courses"}
+              href={isRejected ? "/dashboard" : "/courses"}
               className="glass-btn w-full px-6 py-3.5 sm:w-auto"
             >
               {isRejected ? "Go to dashboard" : "Browse other courses"}

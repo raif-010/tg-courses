@@ -330,7 +330,7 @@ export default function DashboardPage() {
                     No approved courses yet. Browse the library and request
                     access to get started.
                   </p>
-                  <Link href="/#courses" className="glass-btn mt-1">
+                  <Link href="/courses" className="glass-btn mt-1">
                     Browse courses
                   </Link>
                 </div>

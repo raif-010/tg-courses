@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Gift } from "lucide-react";
 import { COURSE_CATEGORIES, cn } from "@/lib/utils";
 
@@ -7,18 +8,16 @@ type CategoryRailProps = {
   countByCategory: Record<string, number>;
   total: number;
   category: string;
-  freeOnly: boolean;
   onSelectCategory: (value: string) => void;
-  onToggleFree: () => void;
+  showFreeLink?: boolean;
 };
 
 export default function CategoryRail({
   countByCategory,
   total,
   category,
-  freeOnly,
   onSelectCategory,
-  onToggleFree,
+  showFreeLink = false,
 }: CategoryRailProps) {
   const items = [
     { value: "All", count: total },
@@ -35,7 +34,7 @@ export default function CategoryRail({
       aria-label="Filter courses by category"
     >
       {items.map((item) => {
-        const active = !freeOnly && category === item.value;
+        const active = category === item.value;
         return (
           <button
             key={item.value}
@@ -55,17 +54,18 @@ export default function CategoryRail({
         );
       })}
 
-      <span className="h-5 w-px shrink-0 bg-foreground/15" aria-hidden="true" />
-
-      <button
-        type="button"
-        onClick={onToggleFree}
-        aria-pressed={freeOnly}
-        className={cn("shrink-0", freeOnly ? "glass-chip-active" : "glass-chip")}
-      >
-        <Gift className="h-3.5 w-3.5" aria-hidden="true" />
-        Free
-      </button>
+      {showFreeLink && (
+        <>
+          <span
+            className="h-5 w-px shrink-0 bg-foreground/15"
+            aria-hidden="true"
+          />
+          <Link href="/free" className="glass-chip shrink-0">
+            <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+            Free
+          </Link>
+        </>
+      )}
     </div>
   );
 }

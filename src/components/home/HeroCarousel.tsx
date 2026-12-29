@@ -8,7 +8,6 @@ import type { Banner } from "@/lib/types";
 type HeroCarouselProps = {
   banners: Banner[];
   loading: boolean;
-  onExplore: () => void;
 };
 
 const AUTOPLAY_MS = 6500;
@@ -16,7 +15,6 @@ const AUTOPLAY_MS = 6500;
 export default function HeroCarousel({
   banners,
   loading,
-  onExplore,
 }: HeroCarouselProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -152,31 +150,19 @@ export default function HeroCarousel({
               </p>
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
-                {banner.course ? (
-                  <Link
-                    href={`/courses/${banner.course}`}
-                    className="glass-btn-primary px-5 py-3.5 text-[0.95rem] sm:px-6"
-                  >
-                    Start learning
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="glass-btn-primary px-5 py-3.5 text-[0.95rem] sm:px-6"
-                    onClick={onExplore}
-                  >
-                    Start learning
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
+                <Link
+                  href={banner.course ? `/courses/${banner.course}` : "/courses"}
+                  className="glass-btn-primary px-5 py-3.5 text-[0.95rem] sm:px-6"
+                >
+                  Start learning
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/courses"
                   className="glass-btn px-5 py-3.5 text-[0.95rem] sm:px-6"
-                  onClick={onExplore}
                 >
                   Explore courses
-                </button>
+                </Link>
               </div>
             </div>
           </div>

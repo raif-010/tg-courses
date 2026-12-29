@@ -5,7 +5,9 @@ import CopyrightYear from "@/components/ui/CopyrightYear";
 
 const exploreLinks = [
   { label: "Home", href: "/" },
-  { label: "All courses", href: "/#courses" },
+  { label: "All courses", href: "/courses" },
+  { label: "Free courses", href: "/free" },
+  { label: "Contact", href: "/contact" },
   { label: "Student dashboard", href: "/dashboard" },
   { label: "Log in", href: "/login" },
 ];
@@ -62,6 +64,14 @@ export default function SiteFooter() {
               <li className="leading-relaxed">
                 Need help with a course or an access request? Email us and our
                 team will get back to you.
+              </li>
+              <li>
+                <Link
+                  href="/contact"
+                  className="font-medium text-primary transition-colors hover:text-foreground"
+                >
+                  Visit the contact page
+                </Link>
               </li>
             </ul>
           </div>
