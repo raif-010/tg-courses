@@ -82,7 +82,7 @@ export default function AdminDashboard() {
       value: stats.users,
       Icon: GraduationCap,
       href: "/admin/users",
-      hint: "Students and roles",
+      hint: "Students and their courses",
     },
     {
       label: "Pending Payments",
