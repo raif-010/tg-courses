@@ -6,62 +6,86 @@ import {
   getDocs,
   doc,
   updateDoc,
-  query,
-  orderBy,
 } from "firebase/firestore";
+import {
+  BookOpen,
+  CircleAlert,
+  CircleCheck,
+  CircleX,
+  Loader2,
+  UserRound,
+} from "lucide-react";
 import { db } from "@/lib/firebase";
+import type { AccessRequest } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
-type AccessRequest = {
-  id: string;
-  uid: string;
-  userEmail: string;
-  userName: string;
-  courseId: string;
-  courseTitle: string;
-  accessType: string;
-  status: "pending" | "approved" | "rejected";
+const statusTone: Record<AccessRequest["status"], string> = {
+  pending: "border-primary/40 bg-primary/15 text-primary",
+  approved: "border-accent/40 bg-accent/15 text-accent",
+  rejected: "border-danger/35 bg-danger/15 text-danger",
 };
+
+async function fetchRequests(): Promise<AccessRequest[]> {
+  const snap = await getDocs(collection(db, "accessRequests"));
+  const list: AccessRequest[] = snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      uid: data.uid ?? "",
+      userEmail: data.userEmail ?? "",
+      userName: data.userName ?? "",
+      courseId: data.courseId ?? "",
+      courseTitle: data.courseTitle ?? "",
+      accessType: data.accessType ?? "",
+      status: data.status ?? "pending",
+    };
+  });
+  // Sort newest first by requestedAt if available
+  list.sort((a, b) => b.id.localeCompare(a.id));
+  return list;
+}
 
 export default function AdminPaymentsPage() {
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
+  const [filter, setFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("pending");
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function loadRequests() {
-    setLoading(true);
     try {
-      const snap = await getDocs(collection(db, "accessRequests"));
-      const list: AccessRequest[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          uid: data.uid ?? "",
-          userEmail: data.userEmail ?? "",
-          userName: data.userName ?? "",
-          courseId: data.courseId ?? "",
-          courseTitle: data.courseTitle ?? "",
-          accessType: data.accessType ?? "",
-          status: data.status ?? "pending",
-        };
-      });
-      // Sort newest first by requestedAt if available
-      list.sort((a, b) => b.id.localeCompare(a.id));
-      setRequests(list);
+      setRequests(await fetchRequests());
     } catch (err) {
       console.error(err);
       setError("Failed to load payment/access requests.");
-    } finally {
-      setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadRequests();
+    let active = true;
+    (async () => {
+      try {
+        const list = await fetchRequests();
+        if (active) setRequests(list);
+      } catch (err) {
+        console.error(err);
+        if (active) setError("Failed to load payment/access requests.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function handleDecision(req: AccessRequest, decision: "approved" | "rejected") {
+  async function handleDecision(
+    req: AccessRequest,
+    decision: "approved" | "rejected"
+  ) {
     setBusyId(req.id);
     setError("");
     try {
@@ -96,96 +120,141 @@ export default function AdminPaymentsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold mb-1">Payments & Access</h1>
-          <p className="text-sm text-gray-400">
-            Approve or reject student access requests.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {(["pending", "approved", "rejected", "all"] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`rounded-full px-4 py-1.5 text-xs capitalize ${
-                filter === f ? "glass-button-orange font-bold" : "glass-button"
-              }`}
-            >
-              {f}
-              {f === "pending" && pendingCount > 0 && (
-                <span className="ml-1.5 rounded-full bg-orange-500 px-1.5 text-[10px] text-white">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
+      <AdminPageHeader
+        eyebrow="Access control"
+        title="Payments & Access"
+        description="Approve or reject student access requests."
+        action={
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Filter requests by status"
+          >
+            {(["pending", "approved", "rejected", "all"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                aria-pressed={filter === f}
+                className={cn(
+                  filter === f ? "glass-chip-active" : "glass-chip"
+                )}
+              >
+                <span className="capitalize">{f}</span>
+                {f === "pending" && pendingCount > 0 && (
+                  <span className="rounded-full bg-foreground/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {error && (
-        <p className="mb-4 text-sm text-red-400">{error}</p>
+        <p
+          role="alert"
+          className="glass-panel mb-4 flex items-center gap-2 border-danger/30 p-4 text-sm text-danger"
+        >
+          <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
       )}
 
       {loading ? (
-        <p className="text-sm text-gray-400">Loading requests...</p>
+        <div className="glass-panel flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <Loader2
+            className="h-4 w-4 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          Loading requests...
+        </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] py-10 text-center text-sm text-gray-400">
+        <div className="glass-panel px-6 py-10 text-center text-sm text-muted">
           No {filter} requests.
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((req) => (
-            <div
+            <article
               key={req.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+              className="glass-card flex flex-wrap items-center justify-between gap-4 p-4"
             >
-              <div className="min-w-0">
-                <p className="text-sm font-bold">
-                  {req.userName}{" "}
-                  <span className="text-xs font-normal text-gray-400">
-                    ({req.userEmail})
-                  </span>
-                </p>
-                <p className="text-xs text-orange-300 mt-0.5">
-                  Course: {req.courseTitle}
-                </p>
-                <p className="text-[11px] text-gray-400 mt-1">
-                  Type: {req.accessType} • Status:{" "}
-                  <span
-                    className={
-                      req.status === "pending"
-                        ? "text-yellow-400"
-                        : req.status === "approved"
-                        ? "text-emerald-400"
-                        : "text-red-400"
-                    }
-                  >
-                    {req.status}
-                  </span>
-                </p>
+              <div className="flex min-w-0 items-start gap-3.5">
+                <span
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-foreground/15 bg-foreground/[0.06] text-primary"
+                  aria-hidden="true"
+                >
+                  <UserRound className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-foreground">
+                    {req.userName || "Student"}{" "}
+                    <span className="font-sans text-xs font-normal text-muted">
+                      ({req.userEmail})
+                    </span>
+                  </p>
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-foreground/85">
+                    <BookOpen
+                      className="h-3.5 w-3.5 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      Course: {req.courseTitle || req.courseId}
+                    </span>
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                    <span
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 capitalize",
+                        statusTone[req.status] ?? statusTone.pending
+                      )}
+                    >
+                      {req.status}
+                    </span>
+                    {req.accessType && (
+                      <span className="rounded-full border border-foreground/15 bg-foreground/[0.06] px-2.5 py-0.5 capitalize text-muted">
+                        Type: {req.accessType}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {req.status === "pending" && (
                 <div className="flex shrink-0 gap-2">
                   <button
+                    type="button"
                     disabled={busyId === req.id}
                     onClick={() => handleDecision(req, "approved")}
-                    className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-4 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
+                    className="glass-btn-accent px-4 py-2.5 text-xs"
                   >
+                    {busyId === req.id ? (
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <CircleCheck
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                    )}
                     {busyId === req.id ? "..." : "Approve"}
                   </button>
                   <button
+                    type="button"
                     disabled={busyId === req.id}
                     onClick={() => handleDecision(req, "rejected")}
-                    className="rounded-full border border-red-400/40 bg-red-500/10 px-4 py-1.5 text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                    className="glass-btn-danger px-4 py-2.5 text-xs"
                   >
+                    <CircleX className="h-3.5 w-3.5" aria-hidden="true" />
                     Reject
                   </button>
                 </div>
               )}
-            </div>
+            </article>
           ))}
         </div>
       )}

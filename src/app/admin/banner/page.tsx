@@ -9,7 +9,15 @@ import {
   deleteDoc,
   doc,
 } from "firebase/firestore";
+import {
+  CircleAlert,
+  Image as ImageIcon,
+  Loader2,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { db } from "@/lib/firebase";
+import AdminPageHeader from "@/components/admin/AdminPageHeader";
 
 type Banner = {
   id: string;
@@ -21,6 +29,23 @@ type Banner = {
   course: string;
   image: string;
 };
+
+async function fetchBanners(): Promise<Banner[]> {
+  const snap = await getDocs(collection(db, "banners"));
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      title: data.title ?? "",
+      highlight: data.highlight ?? "",
+      subtitle: data.subtitle ?? "",
+      details: data.details ?? "",
+      tag: data.tag ?? "",
+      course: data.course ?? "",
+      image: data.image ?? "",
+    };
+  });
+}
 
 export default function AdminBannerPage() {
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -39,33 +64,30 @@ export default function AdminBannerPage() {
   const [saving, setSaving] = useState(false);
 
   async function loadBanners() {
-    setLoading(true);
     try {
-      const snap = await getDocs(collection(db, "banners"));
-      const list: Banner[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: data.title ?? "",
-          highlight: data.highlight ?? "",
-          subtitle: data.subtitle ?? "",
-          details: data.details ?? "",
-          tag: data.tag ?? "",
-          course: data.course ?? "",
-          image: data.image ?? "",
-        };
-      });
-      setBanners(list);
+      setBanners(await fetchBanners());
     } catch (err) {
       console.error(err);
       setError("Failed to load banners.");
-    } finally {
-      setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadBanners();
+    let active = true;
+    (async () => {
+      try {
+        const list = await fetchBanners();
+        if (active) setBanners(list);
+      } catch (err) {
+        console.error(err);
+        if (active) setError("Failed to load banners.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   function resetForm() {
@@ -143,175 +165,238 @@ export default function AdminBannerPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-1">Banner / Featured Slider</h1>
-      <p className="text-sm text-gray-400 mb-6">
-        Edit the featured course slides shown on the home page.
-      </p>
+      <AdminPageHeader
+        eyebrow="Home page"
+        title="Banner / Featured Slider"
+        description="Edit the featured course slides shown on the home page."
+      />
 
-      <form
-        onSubmit={handleSave}
-        className="mb-6 rounded-2xl border border-white/10 bg-white/[0.04] p-5"
-      >
-        <h2 className="text-lg font-semibold mb-4">
+      <form onSubmit={handleSave} className="glass-panel mb-6 p-5 sm:p-6">
+        <h2 className="mb-4 font-display text-base font-semibold text-foreground">
           {editingId ? "Edit banner" : "Add new banner"}
         </h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Title</label>
+            <label htmlFor="banner-title" className="field-label">
+              Title
+            </label>
             <input
+              id="banner-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Engineering Physics"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              Highlight word (orange)
+            <label htmlFor="banner-highlight" className="field-label">
+              Highlight word (amber)
             </label>
             <input
+              id="banner-highlight"
               value={highlight}
               onChange={(e) => setHighlight(e.target.value)}
               placeholder="e.g. Batch"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Subtitle</label>
+            <label htmlFor="banner-subtitle" className="field-label">
+              Subtitle
+            </label>
             <input
+              id="banner-subtitle"
               value={subtitle}
               onChange={(e) => setSubtitle(e.target.value)}
               placeholder="e.g. Chinmoy's Physics Solutions"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Details</label>
+            <label htmlFor="banner-details" className="field-label">
+              Details
+            </label>
             <input
+              id="banner-details"
               value={details}
               onChange={(e) => setDetails(e.target.value)}
               placeholder="e.g. Multi-Platform Special • 10 chapters"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Tag</label>
+            <label htmlFor="banner-tag" className="field-label">
+              Tag
+            </label>
             <input
+              id="banner-tag"
               value={tag}
               onChange={(e) => setTag(e.target.value)}
               placeholder="HSC '26 • ENGINEERING"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="banner-course" className="field-label">
               Course ID (links to /courses/...)
             </label>
             <input
+              id="banner-course"
               value={course}
               onChange={(e) => setCourse(e.target.value)}
               placeholder="e.g. physics"
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs text-gray-400 mb-1">
+            <label htmlFor="banner-image" className="field-label">
               Background image URL
             </label>
             <input
+              id="banner-image"
               value={image}
               onChange={(e) => setImage(e.target.value)}
               placeholder="https://..."
-              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+              className="glass-input"
             />
           </div>
         </div>
 
         {image && (
           <div className="mt-4">
-            <span className="text-xs text-gray-400 block mb-1">Preview:</span>
-            <div
-              className="h-32 w-full max-w-md rounded-xl border border-white/15 bg-cover bg-center"
-              style={{ backgroundImage: `url("${image}")` }}
+            <span className="field-label">Preview</span>
+            <img
+              src={image}
+              alt="Banner preview"
+              className="h-32 w-full max-w-md rounded-2xl border border-foreground/15 bg-foreground/10 object-cover"
             />
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <button
             type="submit"
             disabled={saving}
-            className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+            className="glass-btn-primary px-5 py-2.5 text-sm"
           >
-            {saving ? "Saving..." : editingId ? "Update banner" : "Add banner"}
+            {saving
+              ? "Saving..."
+              : editingId
+                ? "Update banner"
+                : "Add banner"}
           </button>
 
           {editingId && (
             <button
               type="button"
               onClick={resetForm}
-              className="glass-button rounded-full px-5 py-2.5 text-sm"
+              className="glass-btn px-5 py-2.5 text-sm"
             >
               Cancel
             </button>
           )}
         </div>
 
-        {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 flex items-center gap-2 text-sm text-danger"
+          >
+            <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
       </form>
 
       {loading ? (
-        <p className="text-sm text-gray-400">Loading banners...</p>
+        <div className="glass-panel flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <Loader2
+            className="h-4 w-4 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          Loading banners...
+        </div>
       ) : banners.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] py-10 text-center text-sm text-gray-400">
+        <div className="glass-panel px-6 py-10 text-center text-sm text-muted">
           No banners yet. Add one above.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {banners.map((b) => (
-            <div
-              key={b.id}
-              className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04]"
-            >
-              <div
-                className="h-32 bg-cover bg-center"
-                style={{ backgroundImage: `url("${b.image}")` }}
-              />
+            <article key={b.id} className="glass-card overflow-hidden">
+              <div className="relative h-36 w-full overflow-hidden">
+                {b.image ? (
+                  <img
+                    src={b.image}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="grid h-full w-full place-items-center bg-foreground/[0.05]">
+                    <ImageIcon
+                      className="h-6 w-6 text-muted"
+                      aria-hidden="true"
+                    />
+                  </div>
+                )}
+                <div
+                  className="absolute inset-0 bg-linear-to-t from-background/80 via-transparent to-transparent"
+                  aria-hidden="true"
+                />
+              </div>
+
               <div className="p-4">
-                <p className="text-sm font-bold">
+                <p className="font-display text-sm font-bold text-foreground">
                   {b.title}{" "}
-                  <span className="text-orange-400">{b.highlight}</span>
+                  <span className="text-primary">{b.highlight}</span>
                 </p>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="mt-1 text-xs leading-relaxed text-muted">
                   {b.subtitle}
                 </p>
-                <p className="text-[11px] text-gray-500 mt-1">
-                  {b.tag} • Course: {b.course || "—"}
-                </p>
+                {b.details && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                    {b.details}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-medium text-muted">
+                  {b.tag && (
+                    <span className="rounded-full border border-foreground/15 bg-foreground/[0.06] px-2.5 py-1">
+                      {b.tag}
+                    </span>
+                  )}
+                  <span className="rounded-full border border-foreground/15 bg-foreground/[0.06] px-2.5 py-1">
+                    Course: {b.course || "—"}
+                  </span>
+                </div>
 
                 <div className="mt-4 flex gap-2">
                   <button
+                    type="button"
                     onClick={() => handleEdit(b)}
-                    className="glass-button flex-1 rounded-full px-3 py-1.5 text-xs"
+                    className="glass-btn flex-1 px-3.5 py-2 text-xs"
                   >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDelete(b.id, b.title)}
-                    className="rounded-full border border-red-400/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20"
+                    className="glass-btn-danger px-3.5 py-2 text-xs"
                   >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Delete
                   </button>
                 </div>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}

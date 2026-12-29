@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
+import { CircleAlert, Loader2 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 
 export default function AdminGuard({
@@ -41,11 +42,21 @@ export default function AdminGuard({
   return (
     <>
       {state === "loading" && (
-        <p className="text-sm text-gray-400">Checking admin access...</p>
+        <div className="glass-panel flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <Loader2
+            className="h-4 w-4 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          Checking admin access...
+        </div>
       )}
 
       {state === "denied" && (
-        <div className="rounded-2xl border border-red-400/30 bg-red-500/10 p-6 text-sm text-red-300">
+        <div
+          role="alert"
+          className="glass-panel flex items-center gap-3 border-danger/30 p-6 text-sm text-danger"
+        >
+          <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           Access denied. Redirecting...
         </div>
       )}
