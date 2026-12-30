@@ -1,14 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  collection,
-  getDocs,
-  doc,
-  updateDoc,
-  query,
-  orderBy,
-} from "firebase/firestore";
+import { collection, getDocs, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 type AccessRequest = {
@@ -65,18 +58,23 @@ export default function AdminPaymentsPage() {
     setBusyId(req.id);
     setError("");
     try {
-      // 1. Update accessRequests doc
-      await updateDoc(doc(db, "accessRequests", req.id), {
+      const batch = writeBatch(db);
+
+      batch.update(doc(db, "accessRequests", req.id), {
         status: decision,
       });
 
-      // 2. Update student's enrollment doc
-      await updateDoc(
+      batch.set(
         doc(db, "users", req.uid, "enrollments", req.courseId),
         {
+          courseTitle: req.courseTitle,
+          accessType: req.accessType,
           status: decision,
-        }
+        },
+        { merge: true }
       );
+
+      await batch.commit();
 
       await loadRequests();
     } catch (err) {
