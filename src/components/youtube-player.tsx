@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   Check,
+  FastForward,
   LoaderCircle,
   Maximize,
   Minimize,
@@ -38,7 +39,25 @@ type YouTubePlayer = {
   getDuration: () => number;
   getVideoData?: () => { video_id?: string } | undefined;
   setPlaybackRate: (rate: number) => void;
+  getAvailableQualityLevels?: () => string[];
+  setPlaybackQuality?: (quality: string) => void;
+  getPlaybackQuality?: () => string;
+  setPlaybackQualityRange?: (quality: string) => void;
   destroy: () => void;
+};
+
+const AUTO_QUALITY = "default";
+
+const QUALITY_LABELS: Record<string, string> = {
+  highres: "High res",
+  hd2160: "2160p",
+  hd1440: "1440p",
+  hd1080: "1080p",
+  hd720: "720p",
+  large: "480p",
+  medium: "360p",
+  small: "240p",
+  tiny: "144p",
 };
 
 type YouTubePlayerOptions = {
@@ -107,6 +126,12 @@ const PLAYER_STATE = {
 const SKIP_SECONDS = 10;
 const SEEK_STEP_SECONDS = 5;
 const CONTROLS_HIDE_DELAY_MS = 3000;
+const HOLD_SPEED = 2;
+const HOLD_ARM_DELAY_MS = 250;
+// YouTube flashes its own title and logo for a few seconds each time playback
+// starts. Pausing inside that window freezes them on screen, so the window is
+// tracked here to keep the poster over the player in that case.
+const BRANDING_FLASH_MS = 5500;
 
 const ICON_BUTTON_CLASS =
   "grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
@@ -187,6 +212,9 @@ export default function CustomYouTubePlayer({
   const playerRef = useRef<YouTubePlayer | null>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const settingsPanelRef = useRef<HTMLDivElement>(null);
+  const selectedQualityRef = useRef(AUTO_QUALITY);
+  const syncTickRef = useRef(0);
   const initialVideoIdRef = useRef(videoId);
   const initialStartRef = useRef(startSeconds);
   const loadedVideoIdRef = useRef(videoId);
@@ -198,6 +226,11 @@ export default function CustomYouTubePlayer({
   const scrubbingRef = useRef(false);
   const durationRef = useRef(0);
   const currentTimeRef = useRef(0);
+  const brandingUntilRef = useRef(0);
+  const holdSpeedRef = useRef(false);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdPointerIdRef = useRef<number | null>(null);
+  const suppressSurfaceClickRef = useRef(false);
 
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -211,11 +244,15 @@ export default function CustomYouTubePlayer({
   const [volume, setVolume] = useState(100);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [selectedQuality, setSelectedQuality] = useState(AUTO_QUALITY);
+  const [availableQualities, setAvailableQualities] = useState<string[]>([]);
   const [showIntro, setShowIntro] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [error, setError] = useState("");
   const [controlsHidden, setControlsHidden] = useState(false);
   const [autoHideActive, setAutoHideActive] = useState(false);
+  const [holdActive, setHoldActive] = useState(false);
+  const [brandingCover, setBrandingCover] = useState(false);
 
   const controlsAutoHide =
     playing &&
@@ -245,6 +282,109 @@ export default function CustomYouTubePlayer({
     currentTimeRef.current = scrubTime ?? currentTime;
   }, [scrubTime, currentTime]);
 
+  const refreshQualities = useCallback(() => {
+    const player = playerRef.current;
+    if (!player?.getAvailableQualityLevels) return;
+    try {
+      const levels = (player.getAvailableQualityLevels() ?? []).filter(
+        (level) => level in QUALITY_LABELS
+      );
+      setAvailableQualities((previous) =>
+        previous.length === levels.length &&
+        previous.every((level, index) => level === levels[index])
+          ? previous
+          : levels
+      );
+    } catch {
+      // Quality levels are not available until the video starts.
+    }
+  }, []);
+
+  const applyQuality = useCallback((quality: string) => {
+    const player = playerRef.current;
+    if (!player) return;
+    try {
+      if (player.setPlaybackQualityRange) {
+        player.setPlaybackQualityRange(quality);
+      } else {
+        player.setPlaybackQuality?.(quality);
+      }
+      console.log(
+        "[v0] quality requested",
+        quality,
+        "current:",
+        player.getPlaybackQuality?.()
+      );
+      window.setTimeout(() => {
+        console.log(
+          "[v0] quality after 3s",
+          quality,
+          "current:",
+          playerRef.current?.getPlaybackQuality?.()
+        );
+      }, 3000);
+    } catch {
+      // Quality can only be changed once playback has started.
+    }
+  }, []);
+
+  const applyPreferredRate = useCallback(() => {
+    try {
+      playerRef.current?.setPlaybackRate(
+        holdSpeedRef.current ? HOLD_SPEED : speedRef.current
+      );
+    } catch {
+      // Playback rate is not available until the video starts.
+    }
+  }, []);
+
+  const endHold = useCallback(() => {
+    if (!holdSpeedRef.current) return;
+    holdSpeedRef.current = false;
+    setHoldActive(false);
+    applyPreferredRate();
+  }, [applyPreferredRate]);
+
+  const beginHold = useCallback(() => {
+    if (holdSpeedRef.current) return;
+    holdSpeedRef.current = true;
+    setHoldActive(true);
+    applyPreferredRate();
+  }, [applyPreferredRate]);
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current === null) return;
+    window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!holdActive) return;
+    const release = () => {
+      holdPointerIdRef.current = null;
+      clearHoldTimer();
+      endHold();
+    };
+    const releaseKey = (event: KeyboardEvent) => {
+      if (event.key === " ") release();
+    };
+    const releaseHidden = () => {
+      if (document.visibilityState !== "visible") release();
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("keyup", releaseKey);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", releaseHidden);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("keyup", releaseKey);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", releaseHidden);
+    };
+  }, [clearHoldTimer, endHold, holdActive]);
+
   const reportProgress = useCallback(() => {
     const player = playerRef.current;
     if (!player) return;
@@ -263,15 +403,15 @@ export default function CustomYouTubePlayer({
   const handleStateChange = useCallback(
     (state: number) => {
       if (state === PLAYER_STATE.PLAYING) {
+        brandingUntilRef.current = Date.now() + BRANDING_FLASH_MS;
+        setBrandingCover(false);
         setPlaying(true);
         setHasPlayed(true);
         setEnded(false);
         setBuffering(false);
-        try {
-          playerRef.current?.setPlaybackRate(speedRef.current);
-        } catch {
-          // Playback rate is not available until the video starts.
-        }
+        applyPreferredRate();
+        refreshQualities();
+        applyQuality(selectedQualityRef.current);
         try {
           const time = playerRef.current?.getCurrentTime();
           if (typeof time === "number") setCurrentTime(time);
@@ -279,6 +419,7 @@ export default function CustomYouTubePlayer({
           // Time is not available yet.
         }
       } else if (state === PLAYER_STATE.PAUSED) {
+        if (Date.now() < brandingUntilRef.current) setBrandingCover(true);
         setPlaying(false);
         setBuffering(false);
         reportProgress();
@@ -295,7 +436,7 @@ export default function CustomYouTubePlayer({
         setBuffering(false);
       }
     },
-    [reportProgress]
+    [applyPreferredRate, applyQuality, refreshQualities, reportProgress]
   );
 
   useEffect(() => {
@@ -328,11 +469,9 @@ export default function CustomYouTubePlayer({
             onReady: () => {
               if (disposed) return;
               setReady(true);
-              try {
-                playerRef.current?.setPlaybackRate(speedRef.current);
-              } catch {
-                // Playback rate is not available until the video starts.
-              }
+              applyPreferredRate();
+              refreshQualities();
+              applyQuality(selectedQualityRef.current);
               try {
                 const videoDuration = playerRef.current?.getDuration() ?? 0;
                 if (videoDuration > 0) setDuration(videoDuration);
@@ -369,7 +508,7 @@ export default function CustomYouTubePlayer({
       }
       playerRef.current = null;
     };
-  }, [handleStateChange]);
+  }, [applyPreferredRate, applyQuality, handleStateChange, refreshQualities]);
 
   useEffect(() => {
     if (!ready || loadedVideoIdRef.current === videoId) return;
@@ -383,15 +522,17 @@ export default function CustomYouTubePlayer({
     setShowIntro(false);
     setPlaying(false);
     setHasPlayed(false);
+    setBrandingCover(false);
+    setAvailableQualities([]);
     setBuffering(true);
     lastSecondRef.current = -1;
     try {
       playerRef.current?.loadVideoById(videoId);
-      playerRef.current?.setPlaybackRate(speedRef.current);
+      applyPreferredRate();
     } catch (err) {
       console.error("Failed to load lesson video:", err);
     }
-  }, [ready, videoId]);
+  }, [applyPreferredRate, ready, videoId]);
 
   useEffect(() => {
     if (!ready) return;
@@ -425,21 +566,19 @@ export default function CustomYouTubePlayer({
       } catch {
         // Player is not reporting time yet.
       }
+      syncTickRef.current += 1;
+      if (syncTickRef.current % 8 === 0) refreshQualities();
     };
 
     sync();
     const timer = window.setInterval(sync, 250);
     return () => window.clearInterval(timer);
-  }, [ready]);
+  }, [ready, refreshQualities]);
 
   useEffect(() => {
     if (!ready) return;
-    try {
-      playerRef.current?.setPlaybackRate(speed);
-    } catch {
-      // Playback rate is not available until the video starts.
-    }
-  }, [ready, speed]);
+    applyPreferredRate();
+  }, [applyPreferredRate, ready, speed]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -453,7 +592,11 @@ export default function CustomYouTubePlayer({
   useEffect(() => {
     if (!settingsOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (!settingsRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !settingsRef.current?.contains(target) &&
+        !settingsPanelRef.current?.contains(target)
+      ) {
         setSettingsOpen(false);
       }
     };
@@ -653,6 +796,13 @@ export default function CustomYouTubePlayer({
     }
   }
 
+  function selectQuality(quality: string) {
+    selectedQualityRef.current = quality;
+    setSelectedQuality(quality);
+    applyQuality(quality);
+    setSettingsOpen(false);
+  }
+
   const toggleFullscreen = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -677,13 +827,47 @@ export default function CustomYouTubePlayer({
     lastSecondRef.current = -1;
     try {
       player.loadVideoById(loadedVideoIdRef.current);
-      player.setPlaybackRate(speedRef.current);
+      applyPreferredRate();
     } catch (err) {
       console.error("Failed to reload video:", err);
     }
-  }, []);
+  }, [applyPreferredRate]);
+
+  function handleSurfacePointerDown(
+    event: React.PointerEvent<HTMLButtonElement>
+  ) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    suppressSurfaceClickRef.current = false;
+    holdPointerIdRef.current = event.pointerId;
+    clearHoldTimer();
+    if (!playing) return;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is best-effort.
+    }
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      beginHold();
+    }, HOLD_ARM_DELAY_MS);
+  }
+
+  function releaseSurfaceHold(event: React.PointerEvent<HTMLButtonElement>) {
+    if (holdPointerIdRef.current === event.pointerId) {
+      holdPointerIdRef.current = null;
+      clearHoldTimer();
+    }
+    if (holdSpeedRef.current) {
+      suppressSurfaceClickRef.current = true;
+      endHold();
+    }
+  }
 
   function handleSurfaceClick() {
+    if (suppressSurfaceClickRef.current) {
+      suppressSurfaceClickRef.current = false;
+      return;
+    }
     containerRef.current?.focus({ preventScroll: true });
     togglePlay();
   }
@@ -753,11 +937,17 @@ export default function CustomYouTubePlayer({
       return;
     }
     const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select, [role='slider']")) return;
+    if (target.closest("input, textarea, select, [role='slider'], [data-player-menu]"))
+      return;
     const key = event.key.toLowerCase();
 
-    if (key === " " || key === "k") {
-      if (key === " " && target.closest("button")) return;
+    if (key === " ") {
+      if (target.closest("button")) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (playing) beginHold();
+      else togglePlay();
+    } else if (key === "k") {
       event.preventDefault();
       togglePlay();
     } else if (key === "arrowleft") {
@@ -773,6 +963,10 @@ export default function CustomYouTubePlayer({
     }
   }
 
+  function handlePlayerKeyUp(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === " ") endHold();
+  }
+
   const controlsVisible = !controlsAutoHide || !controlsHidden;
   const shownTime = scrubTime ?? currentTime;
   const total = duration || 0;
@@ -780,12 +974,20 @@ export default function CustomYouTubePlayer({
     total > 0 ? Math.min(100, Math.max(0, (shownTime / total) * 100)) : 0;
   const remaining = Math.max(total - shownTime, 0);
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2;
+  const qualityOptions = [
+    { value: AUTO_QUALITY, label: "Auto" },
+    ...availableQualities.map((level) => ({
+      value: level,
+      label: QUALITY_LABELS[level] ?? level,
+    })),
+  ];
   const posterSource = posterFailed
     ? youtubeThumbnail(videoId, "hq")
     : youtubeThumbnail(videoId, "max");
-  // Overlay the thumbnail only before the first frame plays or after the video ends,
-  // so pausing mid-video keeps the paused frame visible.
-  const showPoster = (!hasPlayed || ended) && !error && !showIntro;
+  // Overlay the thumbnail before the first frame plays, after the video ends, and
+  // when a pause would otherwise leave YouTube's title/logo frozen on screen.
+  const showPoster =
+    (!hasPlayed || ended || brandingCover) && !error && !showIntro;
 
   return (
     <div
@@ -794,14 +996,16 @@ export default function CustomYouTubePlayer({
       tabIndex={0}
       aria-label={`Video player: ${title}`}
       onKeyDown={handlePlayerKeyDown}
+      onKeyUp={handlePlayerKeyUp}
       className={`watch-player relative aspect-video w-full overflow-hidden rounded-[22px] border border-white/10 bg-black shadow-[0_24px_70px_-30px_rgba(0,0,0,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
         controlsVisible ? "" : "cursor-none"
       }`}
     >
-      {/* The YouTube iframe only renders the picture: it ignores pointer events and its native controls are disabled. */}
+      {/* The YouTube iframe only renders the picture: it is inert so its own controls, title and logo can never surface. */}
       <div
         ref={mountRef}
         aria-hidden="true"
+        inert
         className="pointer-events-none absolute inset-0 select-none [&>iframe]:absolute [&>iframe]:inset-0 [&>iframe]:h-full [&>iframe]:w-full"
       />
 
@@ -810,7 +1014,12 @@ export default function CustomYouTubePlayer({
         aria-hidden="true"
         tabIndex={-1}
         onClick={handleSurfaceClick}
-        className={`absolute inset-0 z-10 h-full w-full focus-visible:outline-none ${
+        onPointerDown={handleSurfacePointerDown}
+        onPointerUp={releaseSurfaceHold}
+        onPointerCancel={releaseSurfaceHold}
+        onLostPointerCapture={releaseSurfaceHold}
+        onContextMenu={(event) => event.preventDefault()}
+        className={`absolute inset-0 z-10 h-full w-full touch-none select-none focus-visible:outline-none ${
           controlsVisible ? "cursor-pointer" : "cursor-none"
         }`}
       />
@@ -845,6 +1054,21 @@ export default function CustomYouTubePlayer({
                 )}
               </span>
             )}
+          </span>
+        </div>
+      )}
+
+      {holdActive && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center pt-4 sm:pt-5"
+        >
+          <span className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm">
+            <FastForward
+              className="h-3.5 w-3.5 fill-current"
+              aria-hidden="true"
+            />
+            {HOLD_SPEED}× speed
           </span>
         </div>
       )}
@@ -979,43 +1203,6 @@ export default function CustomYouTubePlayer({
             >
               <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
             </PlayerButton>
-            {settingsOpen && (
-              <div className="absolute bottom-11 right-0 z-30 w-44 rounded-xl border border-white/10 bg-coal/95 p-1.5 shadow-2xl backdrop-blur-xl">
-                <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mist">
-                  Playback speed
-                </p>
-                <ul aria-label="Playback speed">
-                  {SPEED_OPTIONS.map((option) => {
-                    const selected = option.value === speed;
-                    return (
-                      <li key={option.value}>
-                        <button
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => {
-                            void updatePreferences({ speed: option.value });
-                            setSettingsOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                            selected
-                              ? "bg-white/10 text-frost"
-                              : "text-mist hover:bg-white/5 hover:text-frost"
-                          }`}
-                        >
-                          {option.label}
-                          {selected && (
-                            <Check
-                              className="h-3.5 w-3.5 text-brand"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
           </div>
 
           <PlayerButton
@@ -1030,6 +1217,87 @@ export default function CustomYouTubePlayer({
           </PlayerButton>
         </div>
       </div>
+
+      {settingsOpen && (
+        <div
+          ref={settingsPanelRef}
+          data-player-menu
+          role="group"
+          aria-label="Playback settings"
+          className="absolute bottom-12 right-2 z-30 max-h-[calc(100%-3.5rem)] w-44 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-coal/95 p-1.5 shadow-2xl backdrop-blur-xl sm:right-3.5 [scrollbar-width:thin]"
+        >
+          <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mist">
+            Playback speed
+          </p>
+          <ul aria-label="Playback speed">
+            {SPEED_OPTIONS.map((option) => {
+              const selected = option.value === speed;
+              return (
+                <li key={option.value}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      void updatePreferences({ speed: option.value });
+                      setSettingsOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      selected
+                        ? "bg-white/10 text-frost"
+                        : "text-mist hover:bg-white/5 hover:text-frost"
+                    }`}
+                  >
+                    {option.label}
+                    {selected && (
+                      <Check
+                        className="h-3.5 w-3.5 text-brand"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="my-1.5 h-px bg-white/10" aria-hidden="true" />
+
+          <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mist">
+            Quality
+          </p>
+          <ul aria-label="Video quality">
+            {qualityOptions.map((option) => {
+              const selected = option.value === selectedQuality;
+              return (
+                <li key={option.value}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => selectQuality(option.value)}
+                    className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      selected
+                        ? "bg-white/10 text-frost"
+                        : "text-mist hover:bg-white/5 hover:text-frost"
+                    }`}
+                  >
+                    {option.label}
+                    {selected && (
+                      <Check
+                        className="h-3.5 w-3.5 text-brand"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          <p className="px-2 pb-1.5 pt-2 text-[10px] leading-relaxed text-mist">
+            Hold Space, or press and hold the video, to play at {HOLD_SPEED}×.
+          </p>
+        </div>
+      )}
 
       {error && (
         <div className="absolute inset-0 z-30 grid place-items-center bg-black/90 px-6 text-center">
