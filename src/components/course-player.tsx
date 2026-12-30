@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { usePreferences } from "@/components/preferences-provider";
+import PlayerIntroAnimation from "@/components/player-intro-animation";
 
 export type PlayerLesson = {
   id: string;
@@ -16,6 +17,8 @@ export type PlayerLesson = {
 
 type YouTubePlayer = {
   loadVideoById: (videoId: string) => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   setPlaybackRate: (rate: number) => void;
@@ -100,6 +103,7 @@ export default function CoursePlayer({
   const activeLesson = lessons.find((lesson) => lesson.id === activeId);
   const [ready, setReady] = useState(false);
   const [playerError, setPlayerError] = useState("");
+  const [showIntro, setShowIntro] = useState(false);
 
   const { prefs } = usePreferences();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -109,10 +113,25 @@ export default function CoursePlayer({
   const lastSavedRef = useRef("");
   const prefsRef = useRef(prefs);
   const handleEndedRef = useRef<() => void>(() => {});
+  const introPlayedRef = useRef(false);
 
   activeIdRef.current = activeId;
   lessonsRef.current = lessons;
   prefsRef.current = prefs;
+
+  const handlePlayStart = useCallback(() => {
+    if (introPlayedRef.current) return;
+    introPlayedRef.current = true;
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    try {
+      playerRef.current?.pauseVideo();
+    } catch {
+      return;
+    }
+    setShowIntro(true);
+  }, []);
 
   const saveProgress = useCallback(async () => {
     const player = playerRef.current;
@@ -200,6 +219,7 @@ export default function CoursePlayer({
             },
             onStateChange: (event) => {
               if (event.data === 0) handleEndedRef.current();
+              if (event.data === 1) handlePlayStart();
             },
           },
         });
@@ -221,7 +241,7 @@ export default function CoursePlayer({
       playerRef.current = null;
       lastSavedRef.current = "";
     };
-  }, [resumeLessonId, resumeTime]);
+  }, [resumeLessonId, resumeTime, handlePlayStart]);
 
   useEffect(() => {
     if (!ready) return;
@@ -274,6 +294,15 @@ export default function CoursePlayer({
     if (next) selectLesson(next);
   };
 
+  const finishIntro = useCallback(() => {
+    setShowIntro(false);
+    try {
+      playerRef.current?.playVideo();
+    } catch {
+      // Player may be torn down while the intro is finishing.
+    }
+  }, []);
+
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex flex-col gap-5">
@@ -283,7 +312,9 @@ export default function CoursePlayer({
         >
           <div
             ref={wrapperRef}
-            className="h-full w-full [&>div]:h-full [&>div]:w-full [&>iframe]:h-full [&>iframe]:w-full"
+            className={`h-full w-full [&>div]:h-full [&>div]:w-full [&>iframe]:h-full [&>iframe]:w-full ${
+              showIntro ? "player-zoom-settle" : ""
+            }`}
           />
           {!ready && !playerError && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-gray-400">
@@ -295,6 +326,7 @@ export default function CoursePlayer({
               {playerError}
             </div>
           )}
+          {showIntro && <PlayerIntroAnimation onDone={finishIntro} />}
         </div>
 
         {activeLesson && (
