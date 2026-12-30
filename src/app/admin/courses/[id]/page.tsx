@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -43,7 +43,7 @@ function extractYoutubeId(input: string) {
   }
 }
 
-export default function AdminCourseLessonsPage() {
+function AdminCourseLessonsContent() {
   const params = useParams<{ id: string }>();
   const courseId = params?.id ?? "";
 
@@ -338,5 +338,17 @@ export default function AdminCourseLessonsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminCourseLessonsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-gray-400">Loading lessons...</p>
+      }
+    >
+      <AdminCourseLessonsContent />
+    </Suspense>
   );
 }
