@@ -106,6 +106,7 @@ const PLAYER_STATE = {
 
 const SKIP_SECONDS = 10;
 const SEEK_STEP_SECONDS = 5;
+const CONTROLS_HIDE_DELAY_MS = 3000;
 
 const ICON_BUTTON_CLASS =
   "grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
@@ -184,6 +185,7 @@ export default function CustomYouTubePlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const initialVideoIdRef = useRef(videoId);
   const initialStartRef = useRef(startSeconds);
@@ -211,6 +213,22 @@ export default function CustomYouTubePlayer({
   const [showIntro, setShowIntro] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [error, setError] = useState("");
+  const [controlsHidden, setControlsHidden] = useState(false);
+  const [autoHideActive, setAutoHideActive] = useState(false);
+
+  const controlsAutoHide =
+    playing &&
+    !buffering &&
+    !ended &&
+    !settingsOpen &&
+    !showIntro &&
+    !error &&
+    scrubTime === null;
+
+  if (autoHideActive !== controlsAutoHide) {
+    setAutoHideActive(controlsAutoHide);
+    setControlsHidden(false);
+  }
 
   useEffect(() => {
     speedRef.current = speed;
@@ -446,6 +464,68 @@ export default function CustomYouTubePlayer({
       document.removeEventListener("keydown", handleKey);
     };
   }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!controlsAutoHide) return;
+    const container = containerRef.current;
+    const controls = controlsRef.current;
+    if (!container || !controls) return;
+
+    let hideTimer: number | null = null;
+
+    const clearTimer = () => {
+      if (hideTimer !== null) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    };
+
+    const isEngaged = () => {
+      const focused = document.activeElement;
+      return (
+        controls.matches(":hover") ||
+        (!!focused &&
+          controls.contains(focused) &&
+          focused.matches(":focus-visible")) ||
+        scrubbingRef.current
+      );
+    };
+
+    const scheduleHide = () => {
+      clearTimer();
+      hideTimer = window.setTimeout(() => {
+        hideTimer = null;
+        if (isEngaged()) return;
+        setControlsHidden(true);
+      }, CONTROLS_HIDE_DELAY_MS);
+    };
+
+    const reveal = () => {
+      setControlsHidden(false);
+      scheduleHide();
+    };
+
+    scheduleHide();
+
+    const handleLeave = () => {
+      if (!isEngaged()) scheduleHide();
+    };
+
+    container.addEventListener("pointermove", reveal);
+    container.addEventListener("pointerdown", reveal);
+    container.addEventListener("keydown", reveal);
+    controls.addEventListener("pointerleave", handleLeave);
+    controls.addEventListener("focusout", handleLeave);
+
+    return () => {
+      clearTimer();
+      container.removeEventListener("pointermove", reveal);
+      container.removeEventListener("pointerdown", reveal);
+      container.removeEventListener("keydown", reveal);
+      controls.removeEventListener("pointerleave", handleLeave);
+      controls.removeEventListener("focusout", handleLeave);
+    };
+  }, [controlsAutoHide]);
 
   const seekTo = useCallback((target: number) => {
     const player = playerRef.current;
@@ -690,6 +770,7 @@ export default function CustomYouTubePlayer({
     }
   }
 
+  const controlsVisible = !controlsAutoHide || !controlsHidden;
   const shownTime = scrubTime ?? currentTime;
   const total = duration || 0;
   const progressPercent =
@@ -708,7 +789,9 @@ export default function CustomYouTubePlayer({
       tabIndex={0}
       aria-label={`Video player: ${title}`}
       onKeyDown={handlePlayerKeyDown}
-      className="watch-player relative aspect-video w-full overflow-hidden rounded-[22px] border border-white/10 bg-black shadow-[0_24px_70px_-30px_rgba(0,0,0,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      className={`watch-player relative aspect-video w-full overflow-hidden rounded-[22px] border border-white/10 bg-black shadow-[0_24px_70px_-30px_rgba(0,0,0,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+        controlsVisible ? "" : "cursor-none"
+      }`}
     >
       {/* The YouTube iframe only renders the picture: it ignores pointer events and its native controls are disabled. */}
       <div
@@ -722,7 +805,9 @@ export default function CustomYouTubePlayer({
         aria-hidden="true"
         tabIndex={-1}
         onClick={handleSurfaceClick}
-        className="absolute inset-0 z-10 h-full w-full cursor-pointer focus-visible:outline-none"
+        className={`absolute inset-0 z-10 h-full w-full focus-visible:outline-none ${
+          controlsVisible ? "cursor-pointer" : "cursor-none"
+        }`}
       />
 
       {showPoster && (
@@ -759,7 +844,16 @@ export default function CustomYouTubePlayer({
         </div>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-2 pb-2 pt-12 sm:px-3.5 sm:pb-2.5">
+      <div
+        ref={controlsRef}
+        aria-hidden={!controlsVisible || undefined}
+        inert={!controlsVisible || undefined}
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/60 to-transparent px-2 pb-2 pt-12 transition-[opacity,transform] duration-300 ease-out sm:px-3.5 sm:pb-2.5 ${
+          controlsVisible
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-1.5 opacity-0"
+        }`}
+      >
         <div className="flex items-center gap-0.5 sm:gap-1">
           <PlayerButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>
             {playing ? (
