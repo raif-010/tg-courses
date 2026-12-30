@@ -125,6 +125,7 @@ const PLAYER_STATE = {
 
 const SKIP_SECONDS = 10;
 const SEEK_STEP_SECONDS = 5;
+const SCRUB_PREVIEW_INTERVAL_MS = 90;
 const CONTROLS_HIDE_DELAY_MS = 3000;
 const HOLD_SPEED = 2;
 const HOLD_ARM_DELAY_MS = 250;
@@ -224,6 +225,10 @@ export default function CustomYouTubePlayer({
   const introPlayedRef = useRef(false);
   const lastSecondRef = useRef(-1);
   const scrubbingRef = useRef(false);
+  const resumeAfterScrubRef = useRef(false);
+  const scrubTargetRef = useRef(0);
+  const lastScrubSeekAtRef = useRef(0);
+  const scrubSeekTimerRef = useRef<number | null>(null);
   const durationRef = useRef(0);
   const currentTimeRef = useRef(0);
   const brandingUntilRef = useRef(0);
@@ -282,6 +287,8 @@ export default function CustomYouTubePlayer({
   useEffect(() => {
     currentTimeRef.current = scrubTime ?? currentTime;
   }, [scrubTime, currentTime]);
+
+  useEffect(() => clearScrubSeekTimer, []);
 
   const refreshQualities = useCallback(() => {
     const player = playerRef.current;
@@ -874,19 +881,80 @@ export default function CustomYouTubePlayer({
     return ratio * (durationRef.current || 0);
   }
 
+  function clearScrubSeekTimer() {
+    if (scrubSeekTimerRef.current !== null) {
+      window.clearTimeout(scrubSeekTimerRef.current);
+      scrubSeekTimerRef.current = null;
+    }
+  }
+
+  function previewSeekTo(target: number) {
+    const player = playerRef.current;
+    if (!player) return;
+    const total = durationRef.current;
+    const next = Math.max(0, total > 0 ? Math.min(target, total) : target);
+    scrubTargetRef.current = next;
+    const now = performance.now();
+    const elapsed = now - lastScrubSeekAtRef.current;
+    if (elapsed >= SCRUB_PREVIEW_INTERVAL_MS) {
+      clearScrubSeekTimer();
+      lastScrubSeekAtRef.current = now;
+      try {
+        player.seekTo(next, true);
+      } catch {
+        // The final seek on release still applies if a preview seek fails.
+      }
+      return;
+    }
+    if (scrubSeekTimerRef.current === null) {
+      scrubSeekTimerRef.current = window.setTimeout(() => {
+        scrubSeekTimerRef.current = null;
+        lastScrubSeekAtRef.current = performance.now();
+        try {
+          playerRef.current?.seekTo(scrubTargetRef.current, true);
+        } catch {
+          // The final seek on release still applies if a preview seek fails.
+        }
+      }, SCRUB_PREVIEW_INTERVAL_MS - elapsed);
+    }
+  }
+
+  function resumePlaybackAfterScrub() {
+    if (!resumeAfterScrubRef.current) return;
+    resumeAfterScrubRef.current = false;
+    try {
+      playerRef.current?.playVideo();
+    } catch (err) {
+      console.error("Failed to resume video after scrubbing:", err);
+    }
+  }
+
   function handleScrubPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (durationRef.current <= 0) return;
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
     event.currentTarget.setPointerCapture(event.pointerId);
+    const target = timeFromPointer(event.clientX, rect);
     scrubbingRef.current = true;
-    setScrubTime(timeFromPointer(event.clientX, rect));
+    resumeAfterScrubRef.current = playing;
+    if (playing) {
+      try {
+        playerRef.current?.pauseVideo();
+      } catch {
+        // Live preview seeking still works while playing.
+      }
+    }
+    lastScrubSeekAtRef.current = 0;
+    setScrubTime(target);
+    previewSeekTo(target);
   }
 
   function handleScrubPointerMove(event: React.PointerEvent<HTMLDivElement>) {
     if (!scrubbingRef.current) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    setScrubTime(timeFromPointer(event.clientX, rect));
+    const target = timeFromPointer(event.clientX, rect);
+    setScrubTime(target);
+    previewSeekTo(target);
   }
 
   function handleScrubPointerUp(event: React.PointerEvent<HTMLDivElement>) {
@@ -894,13 +962,17 @@ export default function CustomYouTubePlayer({
     const rect = event.currentTarget.getBoundingClientRect();
     const target = timeFromPointer(event.clientX, rect);
     scrubbingRef.current = false;
+    clearScrubSeekTimer();
     setScrubTime(null);
     seekTo(target);
+    resumePlaybackAfterScrub();
   }
 
   function handleScrubPointerCancel() {
     scrubbingRef.current = false;
+    clearScrubSeekTimer();
     setScrubTime(null);
+    resumePlaybackAfterScrub();
   }
 
   function handleScrubKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
