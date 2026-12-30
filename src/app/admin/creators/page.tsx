@@ -10,6 +10,7 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { logAdminAction } from "@/lib/site-settings";
 
 type Creator = {
   id: string;
@@ -87,8 +88,10 @@ export default function AdminCreatorsPage() {
 
       if (editingId) {
         await updateDoc(doc(db, "creators", editingId), payload);
+        await logAdminAction("Creator updated", payload.name);
       } else {
         await addDoc(collection(db, "creators"), payload);
+        await logAdminAction("Creator created", payload.name);
       }
       resetForm();
       await loadCreators();
@@ -115,6 +118,7 @@ export default function AdminCreatorsPage() {
 
     try {
       await deleteDoc(doc(db, "creators", id));
+      await logAdminAction("Creator deleted", creatorName);
       await loadCreators();
     } catch (err) {
       console.error(err);

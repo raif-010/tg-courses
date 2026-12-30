@@ -13,8 +13,14 @@ import {
   getDoc,
   orderBy,
   query,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import {
+  extractYoutubeId,
+  LESSON_DESCRIPTION_MAX_LENGTH,
+  parseLessonsCsv,
+} from "@/lib/lessons-csv";
 
 type Lesson = {
   id: string;
@@ -22,26 +28,8 @@ type Lesson = {
   youtubeId: string;
   order: number;
   duration: string;
+  description: string;
 };
-
-function extractYoutubeId(input: string) {
-  const value = input.trim();
-  if (!value) return "";
-  if (!value.includes("/") && !value.includes(".")) return value;
-
-  try {
-    const url = new URL(value);
-    if (url.hostname.includes("youtu.be")) {
-      return url.pathname.split("/").filter(Boolean)[0] ?? "";
-    }
-    const v = url.searchParams.get("v");
-    if (v) return v;
-    const parts = url.pathname.split("/").filter(Boolean);
-    return parts[parts.length - 1] ?? "";
-  } catch {
-    return value;
-  }
-}
 
 export default function AdminCourseLessonsPage() {
   const params = useParams<{ id: string }>();
@@ -56,8 +44,15 @@ export default function AdminCourseLessonsPage() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [order, setOrder] = useState("1");
   const [duration, setDuration] = useState("");
+  const [description, setDescription] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [csvInputKey, setCsvInputKey] = useState(0);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState("");
+  const [importErrors, setImportErrors] = useState<string[]>([]);
 
   const loadLessons = useCallback(async () => {
     if (!courseId) return;
@@ -83,6 +78,7 @@ export default function AdminCourseLessonsPage() {
           youtubeId: data.youtubeId ?? "",
           order: Number(data.order ?? 0),
           duration: data.duration ?? "",
+          description: data.description ?? "",
         };
       });
 
@@ -106,6 +102,7 @@ export default function AdminCourseLessonsPage() {
     setTitle("");
     setYoutubeUrl("");
     setDuration("");
+    setDescription("");
     setEditingId(null);
     setError("");
     setOrder(String(lessons.length + 1));
@@ -122,6 +119,11 @@ export default function AdminCourseLessonsPage() {
       return;
     }
 
+    if (!description.trim()) {
+      setError("Add a description of what this lesson teaches.");
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -129,6 +131,7 @@ export default function AdminCourseLessonsPage() {
         youtubeId: ytId,
         order: Number(order) || lessons.length + 1,
         duration: duration.trim(),
+        description: description.trim().slice(0, LESSON_DESCRIPTION_MAX_LENGTH),
       };
 
       if (editingId) {
@@ -156,6 +159,7 @@ export default function AdminCourseLessonsPage() {
     setYoutubeUrl(lesson.youtubeId);
     setOrder(String(lesson.order));
     setDuration(lesson.duration);
+    setDescription(lesson.description);
     setError("");
   }
 
@@ -169,6 +173,77 @@ export default function AdminCourseLessonsPage() {
     } catch (err) {
       console.error(err);
       setError("Failed to delete lesson.");
+    }
+  }
+
+  function downloadSampleCsv() {
+    const sample = [
+      "Lesson title,YouTube URL or video ID,Order,Duration,Description",
+      "Chapter 1: Introduction,https://www.youtube.com/watch?v=dQw4w9WgXcQ,1,12m 30s,\"Covers the chapter overview, key terms and what you will learn in this lesson.\"",
+      "Chapter 2: Basics,9bZkp7q19f0,2,,\"Explains the core concepts with worked examples from past exam questions.\"",
+      "",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "lessons-template.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleCsvImport(e: React.FormEvent) {
+    e.preventDefault();
+    setImportMessage("");
+    setImportErrors([]);
+
+    if (!csvFile) {
+      setImportMessage("Choose a CSV file first.");
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const nextOrder =
+        lessons.reduce((max, lesson) => Math.max(max, lesson.order), 0) + 1;
+      const { lessons: lessonsToAdd, errors } = parseLessonsCsv(
+        await csvFile.text(),
+        nextOrder
+      );
+
+      if (lessonsToAdd.length > 0) {
+        const lessonsRef = collection(db, "courses", courseId, "lessons");
+        for (let i = 0; i < lessonsToAdd.length; i += 500) {
+          const batch = writeBatch(db);
+          lessonsToAdd.slice(i, i + 500).forEach((lesson) => {
+            batch.set(doc(lessonsRef), lesson);
+          });
+          await batch.commit();
+        }
+        await loadLessons();
+      }
+
+      const shownErrors = errors.slice(0, 10);
+      if (errors.length > shownErrors.length) {
+        shownErrors.push(
+          `...and ${errors.length - shownErrors.length} more row error(s).`
+        );
+      }
+      setImportErrors(shownErrors);
+      setImportMessage(
+        lessonsToAdd.length > 0
+          ? `Imported ${lessonsToAdd.length} lesson${
+              lessonsToAdd.length === 1 ? "" : "s"
+            } from CSV.`
+          : "No lessons were imported."
+      );
+      setCsvFile(null);
+      setCsvInputKey((key) => key + 1);
+    } catch (err) {
+      console.error(err);
+      setImportMessage("Failed to import CSV.");
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -249,6 +324,34 @@ export default function AdminCourseLessonsPage() {
               className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="lesson-description"
+              className="block text-xs text-gray-400 mb-1"
+            >
+              What this lesson teaches (required)
+            </label>
+            <textarea
+              id="lesson-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={3}
+              maxLength={LESSON_DESCRIPTION_MAX_LENGTH}
+              aria-describedby="lesson-description-hint"
+              placeholder="e.g. This lesson covers Newton's three laws of motion, how to draw free-body diagrams, and solving problems on connected bodies."
+              className="w-full resize-y rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm leading-relaxed outline-none focus:border-orange-400 focus-visible:ring-2 focus-visible:ring-orange-400/40"
+            />
+            <div className="mt-1 flex items-center justify-between gap-3 text-[11px] text-gray-500">
+              <span id="lesson-description-hint">
+                Shown under the video and in the course outline so students
+                know what the lesson teaches.
+              </span>
+              <span>
+                {description.length}/{LESSON_DESCRIPTION_MAX_LENGTH}
+              </span>
+            </div>
+          </div>
         </div>
 
         {previewYtId && (
@@ -288,6 +391,70 @@ export default function AdminCourseLessonsPage() {
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
       </form>
 
+      {/* CSV IMPORT */}
+      <form
+        onSubmit={handleCsvImport}
+        className="mb-6 rounded-2xl border border-white/10 bg-white/[0.04] p-5"
+      >
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Import lessons from CSV</h2>
+            <p className="mt-1 text-xs text-gray-400">
+              Columns: Lesson title, YouTube URL or video ID, Order, Duration
+              (optional), Description of what the lesson teaches (required).
+              Quote descriptions that contain commas.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={downloadSampleCsv}
+            className="glass-button rounded-full px-4 py-2 text-xs"
+          >
+            Download sample CSV
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="lessons-csv" className="sr-only">
+            Lessons CSV file
+          </label>
+          <input
+            key={csvInputKey}
+            id="lessons-csv"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              setCsvFile(e.target.files?.[0] ?? null);
+              setImportMessage("");
+              setImportErrors([]);
+            }}
+            className="w-full max-w-md rounded-xl border border-white/15 bg-black/30 px-4 py-2 text-sm text-gray-200 file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-orange-500/20 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-orange-300 focus:border-orange-400 focus:outline-none"
+          />
+
+          <button
+            type="submit"
+            disabled={!csvFile || importing}
+            className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+          >
+            {importing ? "Importing..." : "Import lessons"}
+          </button>
+        </div>
+
+        {(importMessage || importErrors.length > 0) && (
+          <div className="mt-4 text-sm" aria-live="polite">
+            {importMessage && <p className="text-gray-200">{importMessage}</p>}
+            {importErrors.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs text-red-300">
+                {importErrors.map((msg, i) => (
+                  <li key={i}>{msg}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </form>
+
       {/* LESSON LIST */}
       {loading ? (
         <p className="text-sm text-gray-400">Loading lessons...</p>
@@ -315,6 +482,9 @@ export default function AdminCourseLessonsPage() {
                   <p className="text-[11px] text-gray-400 truncate">
                     ID: {lesson.youtubeId}
                     {lesson.duration ? ` • ${lesson.duration}` : ""}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-gray-300 line-clamp-2">
+                    {lesson.description || "No description added yet."}
                   </p>
                 </div>
               </div>

@@ -1,42 +1,110 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
   sendPasswordResetEmail,
+  onAuthStateChanged,
+  signOut,
 } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { useRouter } from "next/navigation";
+import { describeAuthError, isAuthErrorCode } from "@/lib/auth-errors";
+import { useSiteSettings } from "@/components/settings-provider";
+import { useRouter, useSearchParams } from "next/navigation";
 
-export default function LoginPage() {
+const PROFILE_SYNC_TIMEOUT_MS = 2000;
+const RESET_SENT_MESSAGE =
+  "If an account exists for that email, a password reset link is on its way.";
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { settings } = useSiteSettings();
+  const signupsEnabled = settings.access.signupsEnabled;
+  const courseId = searchParams.get("course");
+  const nextUrl = courseId ? `/courses/${encodeURIComponent(courseId)}` : "/";
 
-  const [isRegister, setIsRegister] = useState(false);
+  const [registerMode, setRegisterMode] = useState(false);
+  const isRegister = registerMode && signupsEnabled;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists() && snap.data()?.suspended === true) {
+          await signOut(auth);
+          setError(
+            "This account has been suspended. Contact support if you think this is a mistake."
+          );
+          return;
+        }
+        if (!snap.exists() && !signupsEnabled) {
+          await signOut(auth);
+          setError(
+            settings.access.signupMessage ||
+              "New sign-ups are paused right now."
+          );
+          return;
+        }
+      } catch (err) {
+        // A profile read failure should not lock the student out of the site.
+        console.warn("Could not check account status:", err);
+      }
+      router.replace(nextUrl);
+    });
+    return () => unsub();
+  }, [
+    router,
+    nextUrl,
+    signupsEnabled,
+    settings.access.signupMessage,
+  ]);
+
   async function ensureUserDoc(u: {
     uid: string;
     email: string | null;
     displayName: string | null;
   }) {
-    const ref = doc(db, "users", u.uid);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        email: u.email ?? "",
-        displayName: u.displayName ?? u.email?.split("@")[0] ?? "Student",
-        role: "student",
-        createdAt: new Date().toISOString(),
-      });
+    try {
+      const ref = doc(db, "users", u.uid);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          email: u.email ?? "",
+          displayName: u.displayName ?? u.email?.split("@")[0] ?? "Student",
+          role: "student",
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } catch (err) {
+      // A profile write failure must not undo a successful Firebase Auth sign-in.
+      // The dashboard recreates a missing users/{uid} document on first load.
+      console.warn("Could not sync user profile document:", err);
     }
+  }
+
+  async function finishSignIn(u: {
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+  }) {
+    // Navigation happens in the auth listener above, which also blocks
+    // suspended accounts before they can reach a protected page.
+    await Promise.race([ensureUserDoc(u), wait(PROFILE_SYNC_TIMEOUT_MS)]);
   }
 
   async function handleEmailAuth(e: React.FormEvent) {
@@ -45,20 +113,16 @@ export default function LoginPage() {
     setMessage("");
     setLoading(true);
 
-    try {
-      let cred;
-      if (isRegister) {
-        cred = await createUserWithEmailAndPassword(auth, email, password);
-      } else {
-        cred = await signInWithEmailAndPassword(auth, email, password);
-      }
+    const trimmedEmail = email.trim();
 
-      await ensureUserDoc(cred.user);
-      router.push("/");
+    try {
+      const cred = isRegister
+        ? await createUserWithEmailAndPassword(auth, trimmedEmail, password)
+        : await signInWithEmailAndPassword(auth, trimmedEmail, password);
+
+      await finishSignIn(cred.user);
     } catch (err: unknown) {
-      const errorMessage =
-        err instanceof Error ? err.message : "Something went wrong.";
-      setError(errorMessage);
+      setError(describeAuthError(err, "We couldn't sign you in. Try again."));
     } finally {
       setLoading(false);
     }
@@ -72,20 +136,23 @@ export default function LoginPage() {
     try {
       const provider = new GoogleAuthProvider();
       const cred = await signInWithPopup(auth, provider);
-      await ensureUserDoc(cred.user);
-      router.push("/");
+      await finishSignIn(cred.user);
     } catch (err: unknown) {
-      const errorMessage =
-        err instanceof Error ? err.message : "Google sign-in failed.";
-      setError(errorMessage);
+      setError(
+        describeAuthError(
+          err,
+          "Google sign-in failed. Try again or log in with email and password."
+        )
+      );
     } finally {
       setLoading(false);
     }
   }
 
   async function handleForgotPassword() {
-    if (!email) {
-      setError("Please enter your email address first.");
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Enter your email address first, then choose Forgot password.");
       return;
     }
 
@@ -93,11 +160,15 @@ export default function LoginPage() {
     setMessage("");
 
     try {
-      await sendPasswordResetEmail(auth, email);
-      setMessage("Password reset email sent. Check your inbox.");
+      await sendPasswordResetEmail(auth, trimmedEmail);
+      setMessage(RESET_SENT_MESSAGE);
     } catch (err: unknown) {
+      if (isAuthErrorCode(err, "auth/user-not-found")) {
+        setMessage(RESET_SENT_MESSAGE);
+        return;
+      }
       setError(
-        err instanceof Error ? err.message : "Could not send reset email."
+        describeAuthError(err, "Couldn't send the reset email. Try again.")
       );
     }
   }
@@ -132,12 +203,18 @@ export default function LoginPage() {
 
           <form onSubmit={handleEmailAuth} className="space-y-5">
             <div>
-              <label className="block text-sm text-gray-300 mb-2">
+              <label
+                htmlFor="login-email"
+                className="block text-sm text-gray-300 mb-2"
+              >
                 Email address
               </label>
               <input
+                id="login-email"
+                name="email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -145,13 +222,19 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-300 mb-2">
+              <label
+                htmlFor="login-password"
+                className="block text-sm text-gray-300 mb-2"
+              >
                 Password
               </label>
               <input
+                id="login-password"
+                name="password"
                 type="password"
                 required
                 minLength={6}
+                autoComplete={isRegister ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
@@ -191,6 +274,7 @@ export default function LoginPage() {
           </div>
 
           <button
+            type="button"
             onClick={handleGoogleLogin}
             disabled={loading}
             className="w-full rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 py-3 flex items-center justify-center gap-3 transition disabled:opacity-50"
@@ -199,33 +283,45 @@ export default function LoginPage() {
             Continue with Google
           </button>
 
-          {error && (
-            <p className="mt-5 text-sm text-red-400 text-center break-words">
-              {error}
+          <div aria-live="polite">
+            {error && (
+              <p
+                role="alert"
+                className="mt-5 text-sm text-red-400 text-center break-words"
+              >
+                {error}
+              </p>
+            )}
+
+            {message && (
+              <p role="status" className="mt-5 text-sm text-green-400 text-center">
+                {message}
+              </p>
+            )}
+          </div>
+
+          {signupsEnabled ? (
+            <p className="text-center text-sm text-gray-400 mt-7">
+              {isRegister
+                ? "Already have an account?"
+                : "Don't have an account?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setRegisterMode(!registerMode);
+                  setError("");
+                  setMessage("");
+                }}
+                className="text-orange-400 font-semibold hover:text-orange-300"
+              >
+                {isRegister ? "Log in" : "Sign up"}
+              </button>
+            </p>
+          ) : (
+            <p className="mt-7 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-center text-sm leading-relaxed text-gray-400">
+              {settings.access.signupMessage}
             </p>
           )}
-
-          {message && (
-            <p className="mt-5 text-sm text-green-400 text-center">
-              {message}
-            </p>
-          )}
-
-          <p className="text-center text-sm text-gray-400 mt-7">
-            {isRegister
-              ? "Already have an account?"
-              : "Don't have an account?"}{" "}
-            <button
-              onClick={() => {
-                setIsRegister(!isRegister);
-                setError("");
-                setMessage("");
-              }}
-              className="text-orange-400 font-semibold hover:text-orange-300"
-            >
-              {isRegister ? "Log in" : "Sign up"}
-            </button>
-          </p>
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-7">
@@ -233,5 +329,21 @@ export default function LoginPage() {
         </p>
       </div>
     </main>
+  );
+}
+
+function LoginFallback() {
+  return (
+    <main className="min-h-screen bg-[#080d0c] text-white flex items-center justify-center px-5 py-12">
+      <p className="text-sm text-gray-400">Loading sign-in…</p>
+    </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<LoginFallback />}>
+      <LoginForm />
+    </Suspense>
   );
 }
