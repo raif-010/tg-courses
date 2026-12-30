@@ -94,7 +94,7 @@ export default function SubjectShelf({
               key={i}
               className={`${itemClass} ${variant === "row" ? "" : "hidden"}`}
             >
-              <div className="h-[104px] w-full animate-pulse rounded-[10px] bg-white/[0.06]" />
+              <div className="h-[108px] w-full animate-pulse rounded-2xl bg-white/[0.06]" />
             </div>
           ))}
         </div>
@@ -107,18 +107,18 @@ export default function SubjectShelf({
                 <Link
                   href={`/courses?subject=${encodeURIComponent(subject.slug)}`}
                   title={`${subject.name} — ${subject.category}`}
-                  className="group relative flex h-[104px] flex-col overflow-hidden rounded-[10px] p-4 outline-none transition duration-200 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-night"
+                  className="group relative flex h-[108px] flex-col overflow-hidden rounded-2xl border border-white/10 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] outline-none transition duration-200 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-night"
                   style={{ backgroundColor: subject.color }}
                 >
                   <Icon
-                    className="h-5 w-5 shrink-0 text-white/95"
+                    className="h-[22px] w-[22px] shrink-0 text-white/95"
                     strokeWidth={2}
                     aria-hidden="true"
                   />
-                  <span className="relative z-10 mt-2.5 truncate text-[15px] font-bold leading-none text-white">
+                  <span className="relative z-10 mt-2.5 truncate text-base font-bold leading-none text-white">
                     {subject.name}
                   </span>
-                  <span className="relative z-10 mt-1.5 truncate text-[11.5px] leading-none text-white/75">
+                  <span className="relative z-10 mt-1.5 truncate text-xs leading-none text-white/80">
                     {subject.category} · {subject.chapters}{" "}
                     {subject.chapters === 1 ? "chapter" : "chapters"}
                   </span>
@@ -128,7 +128,7 @@ export default function SubjectShelf({
                       src={subject.image}
                       alt=""
                       loading="lazy"
-                      className="pointer-events-none absolute bottom-0 right-0 h-[42px] w-[62px] rounded-tl-[6px] object-cover opacity-90 transition duration-200 group-hover:scale-105"
+                      className="pointer-events-none absolute bottom-0 right-0 h-[48px] w-[70px] rounded-tl-xl object-cover opacity-95 transition duration-200 group-hover:scale-105"
                     />
                   ) : null}
                 </Link>
