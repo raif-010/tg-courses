@@ -2,7 +2,7 @@
 
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import Link from "next/link";
@@ -50,109 +50,7 @@ type ProgressItem = {
   updatedAt?: any;
 };
 
-const fallbackCourses: Course[] = [
-  {
-    id: "engineering-mathematics",
-    title: "Engineering Mathematics",
-    creator: "Redwan's",
-    initial: "R",
-    duration: "12h 30m",
-    category: "HSC",
-    subject: "Mathematics",
-    access: "paid",
-    image: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700",
-  },
-  {
-    id: "physics",
-    title: "Physics",
-    creator: "ACS",
-    initial: "A",
-    duration: "10h 45m",
-    category: "HSC",
-    subject: "Physics",
-    access: "free",
-    image: "https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=700",
-  },
-  {
-    id: "chemistry",
-    title: "Chemistry",
-    creator: "Udvash",
-    initial: "U",
-    duration: "11h 20m",
-    category: "HSC",
-    subject: "Chemistry",
-    access: "approval",
-    image: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=700",
-  },
-  {
-    id: "biology",
-    title: "Biology",
-    creator: "Rifat",
-    initial: "R",
-    duration: "9h 50m",
-    category: "HSC",
-    subject: "Biology",
-    access: "paid",
-    image: "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?w=700",
-  },
-];
-
-const fallbackCreators: Creator[] = [
-  { name: "ACS", initial: "A", color: "#e5f0ff" },
-  { name: "Udvash", initial: "U", color: "#f5c65b" },
-  { name: "Redwan's", initial: "R", color: "#dbeafe" },
-  { name: "Rifat", initial: "R", color: "#10a878" },
-  { name: "MTM", initial: "M", color: "#e9a900" },
-  { name: "Chinmoy's", initial: "C", color: "#dc263e" },
-];
-
-const fallbackBanners: Banner[] = [
-  {
-    title: "Engineering Physics",
-    highlight: "Batch",
-    subtitle: "Chinmoy's Physics Solutions",
-    details: "Multi-Platform Special • 10 chapters • 29h 3m",
-    tag: "HSC '26 • ENGINEERING",
-    course: "physics",
-    image: "https://images.unsplash.com/photo-1581092921461-eab62e97a780?w=1200",
-  },
-  {
-    title: "Advanced",
-    highlight: "Mathematics",
-    subtitle: "Redwan's Mathematics",
-    details: "Complete Course • 12 chapters • 12h 30m",
-    tag: "HSC '26 • MATHEMATICS",
-    course: "engineering-mathematics",
-    image: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=1200",
-  },
-  {
-    title: "Complete",
-    highlight: "Chemistry",
-    subtitle: "Udvash Academic Program",
-    details: "Concept Classes • Practice • Revision",
-    tag: "HSC '26 • SCIENCE",
-    course: "chemistry",
-    image: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200",
-  },
-  {
-    title: "Biology",
-    highlight: "Masterclass",
-    subtitle: "Rifat's Biology Solutions",
-    details: "Complete Course • Notes • Practice",
-    tag: "HSC '26 • BIOLOGY",
-    course: "biology",
-    image: "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?w=1200",
-  },
-  {
-    title: "Science",
-    highlight: "Excellence",
-    subtitle: "TG Courses Special Batch",
-    details: "Structured Learning • Expert Creators",
-    tag: "HSC '26 • SPECIAL",
-    course: "physics",
-    image: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200",
-  },
-];
+type LoadStatus = "loading" | "ready" | "error";
 
 function formatTime(sec?: number) {
   const s0 = Math.max(0, Math.floor(sec || 0));
@@ -171,12 +69,15 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
 
-  const [courses, setCourses] = useState<Course[]>(fallbackCourses);
-  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [coursesStatus, setCoursesStatus] = useState<LoadStatus>("loading");
 
-  const [creators, setCreators] = useState<Creator[]>(fallbackCreators);
+  const [creators, setCreators] = useState<Creator[]>([]);
+  const [creatorsStatus, setCreatorsStatus] =
+    useState<LoadStatus>("loading");
 
-  const [banners, setBanners] = useState<Banner[]>(fallbackBanners);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [bannersStatus, setBannersStatus] = useState<LoadStatus>("loading");
 
   // Logged-in user state
   const [user, setUser] = useState<{ uid: string } | null>(null);
@@ -226,11 +127,11 @@ export default function Home() {
           const data = docSnap.data() as Omit<Course, "id">;
           return { id: docSnap.id, ...data };
         });
-        if (list.length > 0) setCourses(list);
+        setCourses(list);
+        setCoursesStatus("ready");
       } catch (err) {
         console.error("Failed to load courses from Firestore:", err);
-      } finally {
-        setLoadingCourses(false);
+        setCoursesStatus("error");
       }
     }
 
@@ -247,9 +148,11 @@ export default function Home() {
             logo: data.logo ?? "",
           };
         });
-        if (list.length > 0) setCreators(list);
+        setCreators(list);
+        setCreatorsStatus("ready");
       } catch (err) {
         console.error("Failed to load creators from Firestore:", err);
+        setCreatorsStatus("error");
       }
     }
 
@@ -269,9 +172,11 @@ export default function Home() {
             image: data.image ?? "",
           };
         });
-        if (list.length > 0) setBanners(list);
+        setBanners(list);
+        setBannersStatus("ready");
       } catch (err) {
         console.error("Failed to load banners from Firestore:", err);
+        setBannersStatus("error");
       }
     }
 
@@ -280,8 +185,64 @@ export default function Home() {
     loadBanners();
   }, []);
 
-  const activeSlides = banners.length > 0 ? banners : fallbackBanners;
-  const current = activeSlides[slide % activeSlides.length];
+  // The banners and creators collections may be restricted to signed-in admins.
+  // Courses are always public, so build the featured slider and creator row
+  // from them when those reads are denied for logged-out visitors.
+  const featuredBanners = useMemo<Banner[]>(() => {
+    if (banners.length > 0) return banners;
+    if (bannersStatus !== "error") return [];
+    return courses.slice(0, 5).map((course) => ({
+      id: course.id,
+      title: course.title,
+      highlight: "",
+      subtitle: course.creator,
+      details: [course.subject, course.duration].filter(Boolean).join(" • "),
+      tag: [course.category, course.access.toUpperCase()]
+        .filter(Boolean)
+        .join(" • "),
+      course: course.id,
+      image: course.image,
+    }));
+  }, [banners, bannersStatus, courses]);
+
+  const featuredStatus: LoadStatus =
+    bannersStatus === "loading" ||
+    (bannersStatus === "error" && coursesStatus === "loading")
+      ? "loading"
+      : bannersStatus === "error" && featuredBanners.length === 0
+        ? "error"
+        : "ready";
+
+  const displayedCreators = useMemo<Creator[]>(() => {
+    if (creators.length > 0) return creators;
+    if (creatorsStatus !== "error") return [];
+    const byName = new Map<string, Creator>();
+    for (const course of courses) {
+      const name = course.creator.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (byName.has(key)) continue;
+      byName.set(key, {
+        id: key,
+        name,
+        initial: (course.initial || name.charAt(0)).toUpperCase(),
+        color: "#10a878",
+      });
+    }
+    return Array.from(byName.values());
+  }, [creators, creatorsStatus, courses]);
+
+  const creatorsViewStatus: LoadStatus =
+    creatorsStatus === "loading" ||
+    (creatorsStatus === "error" && coursesStatus === "loading")
+      ? "loading"
+      : creatorsStatus === "error" && displayedCreators.length === 0
+        ? "error"
+        : "ready";
+
+  const currentIndex =
+    featuredBanners.length > 0 ? slide % featuredBanners.length : 0;
+  const current = featuredBanners[currentIndex] ?? null;
 
   const filteredCourses = courses.filter((course) => {
     const matchesCategory =
@@ -297,13 +258,13 @@ export default function Home() {
   });
 
   function nextSlide() {
-    setSlide((old) => (old + 1) % activeSlides.length);
+    if (featuredBanners.length === 0) return;
+    setSlide((old) => (old + 1) % featuredBanners.length);
   }
 
   function previousSlide() {
-    setSlide(
-      (old) => (old - 1 + activeSlides.length) % activeSlides.length
-    );
+    if (featuredBanners.length === 0) return;
+    setSlide((old) => (old - 1 + featuredBanners.length) % featuredBanners.length);
   }
 
   function getCreatorLogo(creatorName: string) {
@@ -387,91 +348,123 @@ export default function Home() {
 
       <div className="mx-auto max-w-[1500px] space-y-3 px-4 pb-16 pt-4 sm:px-8">
         {/* FEATURED COURSE SLIDER */}
-        <section className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
-          <div
-            className="absolute inset-0 bg-cover bg-center opacity-35 transition-all duration-500"
-            style={{
-              backgroundImage: `url("${current.image}")`,
-            }}
-          />
-
-          <div className="absolute inset-0 bg-gradient-to-r from-[#00351e]/95 via-[#00351e]/85 to-transparent" />
-
-          <div className="relative z-10 flex min-h-[270px] items-center px-7 py-8 sm:min-h-[310px] sm:px-20">
-            <div className="max-w-3xl">
-              <span className="inline-block rounded-full border border-red-300/30 bg-red-700/80 px-4 py-1 text-xs font-bold tracking-wide backdrop-blur-xl">
-                {current.tag}
-              </span>
-
-              <h1 className="mt-4 text-3xl font-black leading-tight sm:text-5xl lg:text-6xl">
-                {current.title}{" "}
-                <span className="text-orange-400">
-                  {current.highlight}
-                </span>
-              </h1>
-
-              <p className="mt-3 text-sm font-medium text-white sm:text-base">
-                {current.subtitle}
-              </p>
-
-              <p className="mt-2 text-xs text-emerald-100 sm:text-sm">
-                {current.details} • ⭐ Top Rated
-              </p>
-
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  href={
-                    user
-                      ? `/courses/${current.course}`
-                      : `/login?course=${current.course}`
-                  }
-                  className="glass-button-orange rounded-full px-5 py-3 text-sm font-bold"
-                >
-                  ▶ Open Course ›
-                </Link>
-
-                <Link
-                  href={user ? "/dashboard" : "/login"}
-                  className="glass-button rounded-full px-5 py-3 text-sm font-semibold"
-                >
-                  ♡ Save to Dashboard
-                </Link>
+        {featuredStatus === "loading" ? (
+          <section
+            aria-busy="true"
+            className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]"
+          >
+            <div className="relative z-10 flex min-h-[270px] animate-pulse items-center px-7 py-8 sm:min-h-[310px] sm:px-20">
+              <div className="w-full max-w-3xl space-y-4">
+                <div className="h-6 w-40 rounded-full bg-white/10" />
+                <div className="h-10 w-3/4 rounded-xl bg-white/10 sm:h-14" />
+                <div className="h-4 w-1/2 rounded bg-white/10" />
+                <div className="h-3 w-2/3 rounded bg-white/10" />
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <div className="h-11 w-36 rounded-full bg-white/10" />
+                  <div className="h-11 w-44 rounded-full bg-white/10" />
+                </div>
               </div>
             </div>
-          </div>
+            <span className="sr-only" role="status">
+              Loading featured courses…
+            </span>
+          </section>
+        ) : current ? (
+          <section className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
+            <div
+              className="absolute inset-0 bg-cover bg-center opacity-35 transition-all duration-500"
+              style={{
+                backgroundImage: `url("${current.image}")`,
+              }}
+            />
 
-          {/* SLIDER ARROWS */}
-          <button
-            onClick={previousSlide}
-            aria-label="Previous featured course"
-            className="glass-button absolute left-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
-          >
-            ‹
-          </button>
+            <div className="absolute inset-0 bg-gradient-to-r from-[#00351e]/95 via-[#00351e]/85 to-transparent" />
 
-          <button
-            onClick={nextSlide}
-            aria-label="Next featured course"
-            className="glass-button absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
-          >
-            ›
-          </button>
+            <div className="relative z-10 flex min-h-[270px] items-center px-7 py-8 sm:min-h-[310px] sm:px-20">
+              <div className="max-w-3xl">
+                <span className="inline-block rounded-full border border-red-300/30 bg-red-700/80 px-4 py-1 text-xs font-bold tracking-wide backdrop-blur-xl">
+                  {current.tag}
+                </span>
 
-          <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
-            {activeSlides.map((item, index) => (
-              <button
-                key={item.id ?? item.title}
-                onClick={() => setSlide(index)}
-                aria-label={`Show slide ${index + 1}`}
-                className={`h-3 w-3 rounded-full transition ${
-                  slide === index
-                    ? "scale-110 bg-orange-500 shadow-[0_0_10px_#f97316]"
-                    : "bg-white/50"
-                }`}
-              />
-            ))}
-          </div>
-        </section>
+                <h1 className="mt-4 text-3xl font-black leading-tight sm:text-5xl lg:text-6xl">
+                  {current.title}{" "}
+                  <span className="text-orange-400">
+                    {current.highlight}
+                  </span>
+                </h1>
+
+                <p className="mt-3 text-sm font-medium text-white sm:text-base">
+                  {current.subtitle}
+                </p>
+
+                <p className="mt-2 text-xs text-emerald-100 sm:text-sm">
+                  {current.details} • ⭐ Top Rated
+                </p>
+
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Link
+                    href={
+                      user
+                        ? `/courses/${current.course}`
+                        : `/login?course=${current.course}`
+                    }
+                    className="glass-button-orange rounded-full px-5 py-3 text-sm font-bold"
+                  >
+                    ▶ Open Course ›
+                  </Link>
+
+                  <Link
+                    href={user ? "/dashboard" : "/login"}
+                    className="glass-button rounded-full px-5 py-3 text-sm font-semibold"
+                  >
+                    ♡ Save to Dashboard
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* SLIDER ARROWS */}
+            <button
+              onClick={previousSlide}
+              aria-label="Previous featured course"
+              className="glass-button absolute left-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
+            >
+              ‹
+            </button>
+
+            <button
+              onClick={nextSlide}
+              aria-label="Next featured course"
+              className="glass-button absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
+            >
+              ›
+            </button>
+
+            <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
+              {featuredBanners.map((item, index) => (
+                <button
+                  key={item.id ?? item.title}
+                  onClick={() => setSlide(index)}
+                  aria-label={`Show slide ${index + 1}`}
+                  aria-current={currentIndex === index ? "true" : undefined}
+                  className={`h-3 w-3 rounded-full transition ${
+                    currentIndex === index
+                      ? "scale-110 bg-orange-500 shadow-[0_0_10px_#f97316]"
+                      : "bg-white/50"
+                  }`}
+                />
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section className="relative flex min-h-[270px] items-center justify-center overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] px-7 py-8 text-center shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
+            <p className="text-sm text-emerald-100">
+              {featuredStatus === "error"
+                ? "Couldn't load featured courses. Please refresh to try again."
+                : "No featured courses yet. Check back soon."}
+            </p>
+          </section>
+        )}
 
         {/* CONTINUE WATCHING — directly under the banner */}
         {user && progressList.length > 0 && (
@@ -546,34 +539,61 @@ export default function Home() {
             Creators
           </h2>
 
-          <div className="grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6">
-            {creators.map((creator) => (
-              <button
-                key={creator.id ?? creator.name}
-                onClick={() => setSearch(creator.name)}
-                className="glass-button flex flex-col items-center gap-1 rounded-xl p-2"
-              >
-                {creator.logo ? (
-                  <img
-                    src={creator.logo}
-                    alt={creator.name}
-                    className="h-11 w-11 rounded-full border-2 border-white/30 bg-white/10 object-cover shadow-lg sm:h-12 sm:w-12"
-                  />
-                ) : (
-                  <span
-                    className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/30 text-xl font-black text-black shadow-lg sm:h-12 sm:w-12"
-                    style={{ backgroundColor: creator.color }}
-                  >
-                    {creator.initial}
-                  </span>
-                )}
+          {creatorsViewStatus === "loading" ? (
+            <div
+              aria-busy="true"
+              className="relative grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6"
+            >
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div
+                  key={index}
+                  aria-hidden="true"
+                  className="flex animate-pulse flex-col items-center gap-1 p-2"
+                >
+                  <div className="h-11 w-11 rounded-full bg-white/10 sm:h-12 sm:w-12" />
+                  <div className="h-3 w-14 rounded bg-white/10" />
+                </div>
+              ))}
+              <span className="sr-only" role="status">
+                Loading creators…
+              </span>
+            </div>
+          ) : displayedCreators.length > 0 ? (
+            <div className="grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6">
+              {displayedCreators.map((creator) => (
+                <button
+                  key={creator.id ?? creator.name}
+                  onClick={() => setSearch(creator.name)}
+                  className="glass-button flex flex-col items-center gap-1 rounded-xl p-2"
+                >
+                  {creator.logo ? (
+                    <img
+                      src={creator.logo}
+                      alt={creator.name}
+                      className="h-11 w-11 rounded-full border-2 border-white/30 bg-white/10 object-cover shadow-lg sm:h-12 sm:w-12"
+                    />
+                  ) : (
+                    <span
+                      className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/30 text-xl font-black text-black shadow-lg sm:h-12 sm:w-12"
+                      style={{ backgroundColor: creator.color }}
+                    >
+                      {creator.initial}
+                    </span>
+                  )}
 
-                <span className="text-xs font-medium">
-                  {creator.name}
-                </span>
-              </button>
-            ))}
-          </div>
+                  <span className="text-xs font-medium">
+                    {creator.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-6 text-center text-xs text-gray-400 backdrop-blur-xl">
+              {creatorsViewStatus === "error"
+                ? "Couldn't load creators. Please refresh to try again."
+                : "No creators added yet."}
+            </div>
+          )}
         </section>
 
         {/* CATEGORIES */}
@@ -638,8 +658,32 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {filteredCourses.map((course) => {
+          <div
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+            aria-busy={coursesStatus === "loading"}
+          >
+            {coursesStatus === "loading"
+              ? Array.from({ length: 4 }).map((_, index) => (
+                  <div
+                    key={index}
+                    aria-hidden="true"
+                    className="animate-pulse overflow-hidden rounded-[19px] border border-white/10 bg-gradient-to-b from-emerald-900/20 to-black/50 shadow-lg"
+                  >
+                    <div className="h-40 bg-white/10" />
+                    <div className="space-y-3 p-3">
+                      <div className="h-4 w-2/3 rounded bg-white/10" />
+                      <div className="flex items-center gap-2">
+                        <div className="h-7 w-7 shrink-0 rounded-full bg-white/10" />
+                        <div className="space-y-1.5">
+                          <div className="h-3 w-24 rounded bg-white/10" />
+                          <div className="h-2.5 w-16 rounded bg-white/10" />
+                        </div>
+                      </div>
+                      <div className="h-3 w-20 rounded bg-white/10" />
+                    </div>
+                  </div>
+                ))
+              : filteredCourses.map((course) => {
               const creatorLogo = getCreatorLogo(course.creator);
 
               return (
@@ -731,15 +775,23 @@ export default function Home() {
             })}
           </div>
 
-          {loadingCourses && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 py-6 text-center text-xs text-gray-400">
-              Loading courses...
+          {coursesStatus === "loading" && (
+            <span className="sr-only" role="status">
+              Loading courses…
+            </span>
+          )}
+
+          {coursesStatus === "error" && (
+            <div className="rounded-2xl border border-white/10 bg-white/5 py-12 text-center text-gray-400 backdrop-blur-xl">
+              Couldn&apos;t load courses. Please refresh to try again.
             </div>
           )}
 
-          {!loadingCourses && filteredCourses.length === 0 && (
+          {coursesStatus === "ready" && filteredCourses.length === 0 && (
             <div className="rounded-2xl border border-white/10 bg-white/5 py-12 text-center text-gray-400 backdrop-blur-xl">
-              No courses found.
+              {courses.length === 0
+                ? "No courses available yet."
+                : "No courses found."}
             </div>
           )}
         </section>

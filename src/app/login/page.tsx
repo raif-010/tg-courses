@@ -12,6 +12,11 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useRouter } from "next/navigation";
 
+function getPostLoginPath() {
+  const course = new URLSearchParams(window.location.search).get("course");
+  return course ? `/courses/${encodeURIComponent(course)}` : "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
 
@@ -54,7 +59,7 @@ export default function LoginPage() {
       }
 
       await ensureUserDoc(cred.user);
-      router.push("/");
+      router.push(getPostLoginPath());
     } catch (err: unknown) {
       const errorMessage =
         err instanceof Error ? err.message : "Something went wrong.";
@@ -73,7 +78,7 @@ export default function LoginPage() {
       const provider = new GoogleAuthProvider();
       const cred = await signInWithPopup(auth, provider);
       await ensureUserDoc(cred.user);
-      router.push("/");
+      router.push(getPostLoginPath());
     } catch (err: unknown) {
       const errorMessage =
         err instanceof Error ? err.message : "Google sign-in failed.";

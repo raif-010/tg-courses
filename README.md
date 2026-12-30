@@ -20,6 +20,25 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Firestore security rules
+
+The app reads `courses`, `banners`, and `creators` from Firestore on the public
+home page, so those collections must allow unauthenticated reads. The rules in
+[`firestore.rules`](./firestore.rules) set that up: public read for the catalog
+and banners/creators, admin-only writes, and per-user access to profiles,
+enrollments, progress, and access requests.
+
+Publish them once from the Firebase Console (Firestore Database → Rules → paste
+the contents of `firestore.rules` → Publish), or with the Firebase CLI:
+
+```bash
+npx firebase-tools deploy --only firestore:rules --project tg-courses-5b0c8
+```
+
+Until those rules are live, logged-out visitors see featured courses and
+creators derived from the publicly readable `courses` collection instead of the
+admin-configured banners and creators.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
