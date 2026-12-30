@@ -128,7 +128,7 @@ export default function SubjectShelf({
                       src={subject.image}
                       alt=""
                       loading="lazy"
-                      className="pointer-events-none absolute bottom-0 right-0 h-[48px] w-[70px] rounded-tl-xl object-cover opacity-95 transition duration-200 group-hover:scale-105"
+                      className="pointer-events-none absolute -bottom-3 -right-4 h-[56px] w-[82px] -rotate-[10deg] rounded-xl object-cover opacity-95 transition duration-200 group-hover:scale-105"
                     />
                   ) : null}
                 </Link>
