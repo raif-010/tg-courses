@@ -11,6 +11,7 @@ import {
   query,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { usePreferences } from "@/components/preferences-provider";
 import ContinueWatching, {
   type ContinueWatchingItem,
 } from "@/components/continue-watching";
@@ -41,7 +42,9 @@ type ProgressItem = ContinueWatchingItem & {
 };
 
 export default function Home() {
-  const [exam, setExam] = useState<ExamFilter>("all");
+  const { prefs } = usePreferences();
+  const [examChoice, setExamChoice] = useState<ExamFilter | null>(null);
+  const exam: ExamFilter = examChoice ?? prefs.exam;
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
@@ -244,7 +247,7 @@ export default function Home() {
 
       <div className="mx-auto w-full max-w-[1340px] px-5 pt-5 sm:px-10">
         <div className="space-y-8 sm:space-y-9">
-          <ExamPicker value={exam} onChange={setExam} />
+          <ExamPicker value={exam} onChange={setExamChoice} />
 
           {user && progressList.length > 0 && (
             <ContinueWatching items={progressList} courses={courses} />

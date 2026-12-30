@@ -138,7 +138,7 @@ export default function FullCourses({
                     ) : null}
 
                     {course.isUpdated && (
-                      <span className="absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-[4px] bg-brand px-2 py-1 text-[10.5px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+                      <span className="absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-[4px] bg-brand px-2 py-1 text-[10.5px] font-bold leading-none text-[color:var(--brand-ink)] shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
                         Updated
                       </span>
                     )}

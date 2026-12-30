@@ -126,7 +126,7 @@ export default function HeroBanner({
                 {tags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-[4px] bg-brand px-2 py-1 text-[10.5px] font-bold uppercase leading-none tracking-wide text-white"
+                    className="rounded-[4px] bg-brand px-2 py-1 text-[10.5px] font-bold uppercase leading-none tracking-wide text-[color:var(--brand-ink)]"
                   >
                     {tag}
                   </span>

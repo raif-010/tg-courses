@@ -181,10 +181,10 @@ export default function SiteHeader({
 
           {user ? (
             <Link
-              href="/dashboard"
-              aria-label="Open your account dashboard"
+              href="/profile"
+              aria-label="Open your profile"
               title={user.displayName || user.email || "Account"}
-              className="shrink-0 rounded-full ring-2 ring-amber-400 ring-offset-2 ring-offset-night transition hover:ring-orange-400"
+              className="shrink-0 rounded-full ring-1 ring-white/20 transition hover:ring-white/50"
             >
               <UserAvatar
                 photoURL={user.photoURL}

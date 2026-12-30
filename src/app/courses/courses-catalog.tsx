@@ -8,6 +8,7 @@ import FullCourses from "@/components/full-courses";
 import InstitutesShelf from "@/components/institutes-shelf";
 import SubjectShelf from "@/components/subject-shelf";
 import { auth } from "@/lib/firebase";
+import { usePreferences } from "@/components/preferences-provider";
 import {
   buildSubjects,
   fetchCourses,
@@ -18,6 +19,7 @@ import {
 
 export default function CoursesCatalog() {
   const searchParams = useSearchParams();
+  const { prefs } = usePreferences();
   const q = (searchParams.get("q") ?? "").trim();
   const subjectParam = (searchParams.get("subject") ?? "").trim();
   const institute = (searchParams.get("institute") ?? "").trim();
@@ -72,6 +74,13 @@ export default function CoursesCatalog() {
     const subjectKey = (activeSubject?.name ?? subjectParam).toLowerCase();
 
     return courses.filter((course) => {
+      if (prefs.exam !== "all") {
+        const category = course.category.trim().toUpperCase();
+        const batch = course.batch.trim().toUpperCase();
+        if (category !== prefs.exam && !batch.startsWith(prefs.exam)) {
+          return false;
+        }
+      }
       if (freeOnly && course.access !== "free") return false;
       if (
         instituteKey &&
@@ -89,7 +98,7 @@ export default function CoursesCatalog() {
       }
       return true;
     });
-  }, [courses, q, freeOnly, institute, subjectParam, activeSubject]);
+  }, [courses, q, freeOnly, institute, subjectParam, activeSubject, prefs.exam]);
 
   const totalChapters = useMemo(
     () => courses.reduce((sum, course) => sum + course.chapters, 0),

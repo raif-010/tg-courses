@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { usePreferences } from "@/components/preferences-provider";
 
 export type PlayerLesson = {
   id: string;
@@ -16,6 +17,7 @@ type YouTubePlayer = {
   loadVideoById: (videoId: string) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
+  setPlaybackRate: (rate: number) => void;
   destroy: () => void;
 };
 
@@ -24,6 +26,7 @@ type YouTubePlayerOptions = {
   playerVars?: Record<string, string | number>;
   events?: {
     onReady?: () => void;
+    onStateChange?: (event: { data: number }) => void;
   };
 };
 
@@ -96,14 +99,18 @@ export default function CoursePlayer({
   const [ready, setReady] = useState(false);
   const [playerError, setPlayerError] = useState("");
 
+  const { prefs } = usePreferences();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const activeIdRef = useRef(activeId);
   const lessonsRef = useRef(lessons);
   const lastSavedRef = useRef("");
+  const prefsRef = useRef(prefs);
+  const handleEndedRef = useRef<() => void>(() => {});
 
   activeIdRef.current = activeId;
   lessonsRef.current = lessons;
+  prefsRef.current = prefs;
 
   const saveProgress = useCallback(async () => {
     const player = playerRef.current;
@@ -183,6 +190,14 @@ export default function CoursePlayer({
             onReady: () => {
               if (disposed) return;
               setReady(true);
+              try {
+                playerRef.current?.setPlaybackRate(prefsRef.current.speed);
+              } catch {
+                // Playback rate is not available until the video starts.
+              }
+            },
+            onStateChange: (event) => {
+              if (event.data === 0) handleEndedRef.current();
             },
           },
         });
@@ -224,6 +239,15 @@ export default function CoursePlayer({
     };
   }, [ready, saveProgress]);
 
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      playerRef.current?.setPlaybackRate(prefs.speed);
+    } catch {
+      // Playback rate is not available until the video starts.
+    }
+  }, [ready, prefs.speed]);
+
   function selectLesson(lesson: PlayerLesson) {
     if (lesson.id === activeId) return;
     void saveProgress();
@@ -232,11 +256,21 @@ export default function CoursePlayer({
     if (ready && playerRef.current) {
       try {
         playerRef.current.loadVideoById(lesson.youtubeId);
+        playerRef.current.setPlaybackRate(prefsRef.current.speed);
       } catch (err) {
         console.error("Failed to load lesson video:", err);
       }
     }
   }
+
+  handleEndedRef.current = () => {
+    if (!prefsRef.current.autoplay) return;
+    const currentIndex = lessons.findIndex(
+      (lesson) => lesson.id === activeIdRef.current
+    );
+    const next = lessons[currentIndex + 1];
+    if (next) selectLesson(next);
+  };
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
