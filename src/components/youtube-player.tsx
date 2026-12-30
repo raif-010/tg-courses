@@ -128,9 +128,9 @@ const SEEK_STEP_SECONDS = 5;
 const CONTROLS_HIDE_DELAY_MS = 3000;
 const HOLD_SPEED = 2;
 const HOLD_ARM_DELAY_MS = 250;
-// YouTube flashes its own title and logo for a few seconds each time playback
+// YouTube flashes its own title and logo for a few seconds the first time a video
 // starts. Pausing inside that window freezes them on screen, so the window is
-// tracked here to keep the poster over the player in that case.
+// tracked here to mask that strip without hiding the paused frame.
 const BRANDING_FLASH_MS = 5500;
 
 const ICON_BUTTON_CLASS =
@@ -227,6 +227,7 @@ export default function CustomYouTubePlayer({
   const durationRef = useRef(0);
   const currentTimeRef = useRef(0);
   const brandingUntilRef = useRef(0);
+  const brandingArmedRef = useRef(true);
   const holdSpeedRef = useRef(false);
   const holdTimerRef = useRef<number | null>(null);
   const holdPointerIdRef = useRef<number | null>(null);
@@ -389,7 +390,10 @@ export default function CustomYouTubePlayer({
   const handleStateChange = useCallback(
     (state: number) => {
       if (state === PLAYER_STATE.PLAYING) {
-        brandingUntilRef.current = Date.now() + BRANDING_FLASH_MS;
+        if (brandingArmedRef.current) {
+          brandingArmedRef.current = false;
+          brandingUntilRef.current = Date.now() + BRANDING_FLASH_MS;
+        }
         setBrandingCover(false);
         setPlaying(true);
         setHasPlayed(true);
@@ -412,6 +416,8 @@ export default function CustomYouTubePlayer({
       } else if (state === PLAYER_STATE.BUFFERING) {
         setBuffering(true);
       } else if (state === PLAYER_STATE.ENDED) {
+        brandingArmedRef.current = true;
+        setBrandingCover(false);
         setPlaying(false);
         setBuffering(false);
         setEnded(true);
@@ -508,6 +514,8 @@ export default function CustomYouTubePlayer({
     setShowIntro(false);
     setPlaying(false);
     setHasPlayed(false);
+    brandingArmedRef.current = true;
+    brandingUntilRef.current = 0;
     setBrandingCover(false);
     setAvailableQualities([]);
     setBuffering(true);
@@ -810,6 +818,9 @@ export default function CustomYouTubePlayer({
     setEnded(false);
     setPlaying(false);
     setBuffering(true);
+    brandingArmedRef.current = true;
+    brandingUntilRef.current = 0;
+    setBrandingCover(false);
     lastSecondRef.current = -1;
     try {
       player.loadVideoById(loadedVideoIdRef.current);
@@ -970,10 +981,9 @@ export default function CustomYouTubePlayer({
   const posterSource = posterFailed
     ? youtubeThumbnail(videoId, "hq")
     : youtubeThumbnail(videoId, "max");
-  // Overlay the thumbnail before the first frame plays, after the video ends, and
-  // when a pause would otherwise leave YouTube's title/logo frozen on screen.
-  const showPoster =
-    (!hasPlayed || ended || brandingCover) && !error && !showIntro;
+  // Overlay the thumbnail only before the first frame plays or after the video ends,
+  // so pausing mid-video keeps the paused frame visible.
+  const showPoster = (!hasPlayed || ended) && !error && !showIntro;
 
   return (
     <div
@@ -1042,6 +1052,13 @@ export default function CustomYouTubePlayer({
             )}
           </span>
         </div>
+      )}
+
+      {brandingCover && !showPoster && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-[11] h-[36%] bg-[linear-gradient(to_bottom,#000_0%,#000_46%,rgba(0,0,0,0.65)_70%,transparent_100%)]"
+        />
       )}
 
       {holdActive && (
