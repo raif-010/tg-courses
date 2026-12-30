@@ -44,12 +44,12 @@ export default function ContinueWatching({
     <section aria-labelledby="continue-watching-heading">
       <h2
         id="continue-watching-heading"
-        className="mb-3 text-[17px] font-bold tracking-tight text-white"
+        className="text-[16px] font-bold tracking-tight text-white"
       >
         Continue watching
       </h2>
 
-      <ul className="-mx-1 flex snap-x gap-4 overflow-x-auto px-1 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <ul className="mt-3.5 grid grid-cols-1 gap-x-3 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((item) => {
           const course = courses.find((c) => c.id === item.courseId);
           const courseTitle = item.courseTitle || course?.title || "Course";
@@ -91,14 +91,11 @@ export default function ContinueWatching({
           }`;
 
           return (
-            <li
-              key={item.id}
-              className="w-[270px] shrink-0 snap-start sm:w-[292px]"
-            >
+            <li key={item.id} className="min-w-0">
               <Link
                 href={`/courses/${item.courseId}`}
                 aria-label={label}
-                className="group block rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-[#e5202c] focus-visible:ring-offset-2 focus-visible:ring-offset-[#020a08]"
+                className="group block rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-night"
               >
                 <div className="relative aspect-video overflow-hidden rounded-[10px] bg-[#1b1b1b]">
                   <img
@@ -141,7 +138,7 @@ export default function ContinueWatching({
                   {barWidth > 0 && (
                     <span className="absolute inset-x-0 bottom-0 h-1 bg-black/45">
                       <span
-                        className="block h-full bg-[#e5202c]"
+                        className="block h-full bg-brand"
                         style={{ width: `${barWidth}%` }}
                       />
                     </span>

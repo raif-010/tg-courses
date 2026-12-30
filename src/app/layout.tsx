@@ -25,16 +25,18 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#020a08",
+  themeColor: "#0b0b0b",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${anton.variable} h-full bg-[#020a08] antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${anton.variable} h-full bg-night antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="flex min-h-full flex-col bg-night font-sans text-frost">
+        {children}
+      </body>
     </html>
   );
 }

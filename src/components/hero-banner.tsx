@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowRight, Pause, Play } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 
 export type HeroBannerData = {
@@ -22,9 +23,6 @@ type HeroBannerProps = {
 
 const AUTOPLAY_MS = 6500;
 
-const DISPLAY_LINE =
-  "block select-none whitespace-nowrap bg-clip-text font-display text-[clamp(3.5rem,12.5vw,10.5rem)] uppercase leading-[0.82] tracking-[-0.01em] text-transparent";
-
 export default function HeroBanner({
   banners,
   loading,
@@ -34,10 +32,6 @@ export default function HeroBanner({
   const [paused, setPaused] = useState(false);
   const [hovering, setHovering] = useState(false);
   const count = banners.length;
-
-  useEffect(() => {
-    if (count > 0 && slide >= count) setSlide(0);
-  }, [count, slide]);
 
   useEffect(() => {
     if (count < 2 || paused || hovering) return;
@@ -51,8 +45,8 @@ export default function HeroBanner({
   if (loading) {
     return (
       <div
-        aria-hidden
-        className="h-[400px] animate-pulse rounded-[20px] border border-white/10 bg-white/[0.04] sm:h-[430px] lg:h-[444px]"
+        aria-hidden="true"
+        className="h-[400px] w-full animate-pulse bg-coal sm:h-[455px] lg:h-[480px]"
       />
     );
   }
@@ -69,8 +63,6 @@ export default function HeroBanner({
     .map((part) => part.trim())
     .filter(Boolean)
     .join("  ·  ");
-  const displayTitle = current.title.trim().toUpperCase();
-  const displayHighlight = current.highlight.trim().toUpperCase();
   const href = signedIn
     ? `/courses/${current.course}`
     : `/login?course=${current.course}`;
@@ -101,149 +93,94 @@ export default function HeroBanner({
       onMouseLeave={() => setHovering(false)}
       onFocus={() => setHovering(true)}
       onBlur={() => setHovering(false)}
-      className="relative h-[400px] overflow-hidden rounded-[20px] bg-[#050706] outline-none ring-offset-2 ring-offset-[#020a08] focus-visible:ring-2 focus-visible:ring-orange-400 sm:h-[430px] lg:h-[444px]"
+      className="relative h-[400px] w-full overflow-hidden bg-night outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 sm:h-[455px] lg:h-[480px]"
     >
       {current.image && (
         <div
-          aria-hidden
-          className="absolute inset-y-0 right-0 w-[78%] bg-cover bg-center [mask-image:linear-gradient(to_left,black_30%,transparent_95%)] sm:w-[64%] lg:w-[58%]"
+          aria-hidden="true"
+          className="absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: `url("${current.image}")` }}
         />
       )}
 
+      {/* Darken the top for the floating nav and the bottom for the title */}
       <div
-        aria-hidden
-        className="absolute inset-0 bg-[radial-gradient(120%_90%_at_0%_0%,rgba(16,185,129,0.22),transparent_55%)]"
-      />
-
-      {/* Oversized display type, cropped at the card edge like the reference */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 right-[-1%] z-10 flex w-[96%] flex-col items-end justify-center overflow-hidden sm:right-[-2%] sm:w-[80%]"
-      >
-        {displayTitle && (
-          <span
-            className={`${DISPLAY_LINE} bg-gradient-to-b from-[#ffc46b] via-[#f97316] to-[#7a2e05] drop-shadow-[0_10px_0_rgba(0,0,0,0.35)]`}
-          >
-            {displayTitle}
-          </span>
-        )}
-        {displayHighlight && (
-          <span
-            className={`${DISPLAY_LINE} bg-gradient-to-b from-white via-white/75 to-white/10`}
-          >
-            {displayHighlight}
-          </span>
-        )}
-      </div>
-
-      {/* Legibility gradients over the artwork and display type */}
-      <div
-        aria-hidden
-        className="absolute inset-0 z-20 bg-[linear-gradient(to_right,#050706_0%,rgba(5,7,6,0.94)_24%,rgba(5,7,6,0.45)_46%,transparent_68%)]"
+        aria-hidden="true"
+        className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(11,11,11,0.55)_0%,rgba(11,11,11,0.06)_24%,rgba(11,11,11,0.12)_52%,rgba(11,11,11,0.86)_88%,#0b0b0b_100%)]"
       />
       <div
-        aria-hidden
-        className="absolute inset-0 z-20 bg-[linear-gradient(to_top,#050706_0%,rgba(5,7,6,0.72)_20%,transparent_52%,rgba(5,7,6,0.25)_100%)]"
+        aria-hidden="true"
+        className="absolute inset-0 bg-[linear-gradient(to_right,rgba(11,11,11,0.72)_0%,rgba(11,11,11,0.25)_38%,transparent_62%)]"
       />
 
-      <div className="relative z-30 flex h-full flex-col justify-end p-5 pr-14 sm:p-7 sm:pr-24 lg:p-9 lg:pr-28">
-        <div key={index} className="banner-reveal max-w-[560px]">
-          <h1 className="text-balance text-[26px] font-bold leading-tight text-white sm:text-3xl lg:text-[34px]">
-            {current.title}{" "}
-            {current.highlight && (
-              <span className="text-orange-400">{current.highlight}</span>
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-[1340px] flex-col justify-end px-5 pb-7 sm:px-10 sm:pb-8">
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div key={index} className="banner-reveal min-w-0 max-w-[680px]">
+            <h1 className="text-balance text-[27px] font-bold leading-[1.15] tracking-[-0.01em] text-white sm:text-[32px] lg:text-[35px]">
+              {current.title}
+              {current.highlight ? ` ${current.highlight}` : ""}
+            </h1>
+
+            {(tags.length > 0 || meta) && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-[4px] bg-brand px-2 py-1 text-[10.5px] font-bold uppercase leading-none tracking-wide text-white"
+                  >
+                    {tag}
+                  </span>
+                ))}
+                {meta && (
+                  <span className="text-[12.5px] font-medium text-white/80">
+                    {meta}
+                  </span>
+                )}
+              </div>
             )}
-          </h1>
 
-          {(tags.length > 0 || meta) && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-2">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-[5px] bg-red-600 px-2 py-0.5 text-[11px] font-bold uppercase leading-tight tracking-wide text-white"
-                >
-                  {tag}
-                </span>
-              ))}
-              {meta && (
-                <span className="text-xs font-medium text-white/70 sm:text-[13px]">
-                  {meta}
-                </span>
-              )}
-            </div>
-          )}
-
-          <Link
-            href={href}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            Open chapter
-            <svg
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-4 w-4"
-              aria-hidden="true"
+            <Link
+              href={href}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-snow px-4 py-2.5 text-[13px] font-semibold leading-none text-ink transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
-              <path
-                d="M4 10h11m-4-4 4 4-4 4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              Open course
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 pb-1">
+            {banners.map((item, i) => (
+              <button
+                key={item.id ?? `${item.title}-${i}`}
+                type="button"
+                onClick={() => setSlide(i)}
+                aria-label={`Show slide ${i + 1}: ${item.title}`}
+                aria-current={i === index}
+                className={`h-[3px] rounded-full transition-all duration-300 ${
+                  i === index
+                    ? "w-7 bg-white"
+                    : "w-5 bg-white/35 hover:bg-white/70"
+                }`}
               />
-            </svg>
-          </Link>
-        </div>
-      </div>
+            ))}
 
-      {/* Dash pagination + autoplay toggle */}
-      <div className="absolute bottom-4 right-4 z-40 flex items-center gap-1.5 sm:bottom-6 sm:right-6">
-        {banners.map((item, i) => (
-          <button
-            key={item.id ?? `${item.title}-${i}`}
-            type="button"
-            onClick={() => setSlide(i)}
-            aria-label={`Show slide ${i + 1}: ${item.title}`}
-            aria-current={i === index}
-            className={`h-[3px] rounded-full transition-all duration-300 ${
-              i === index
-                ? "w-7 bg-white"
-                : "w-5 bg-white/35 hover:bg-white/70"
-            }`}
-          />
-        ))}
-
-        {count > 1 && (
-          <button
-            type="button"
-            onClick={() => setPaused((prev) => !prev)}
-            aria-label={paused ? "Play slideshow" : "Pause slideshow"}
-            aria-pressed={paused}
-            className="ml-1.5 grid h-7 w-7 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"
-          >
-            {paused ? (
-              <svg
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="h-4 w-4"
-                aria-hidden="true"
+            {count > 1 && (
+              <button
+                type="button"
+                onClick={() => setPaused((prev) => !prev)}
+                aria-label={paused ? "Play slideshow" : "Pause slideshow"}
+                aria-pressed={paused}
+                className="ml-1.5 grid h-7 w-7 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"
               >
-                <path d="M8 5.5v13l10.5-6.5z" />
-              </svg>
-            ) : (
-              <svg
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="h-4 w-4"
-                aria-hidden="true"
-              >
-                <rect x="7" y="5.5" width="3.5" height="13" rx="1" />
-                <rect x="13.5" y="5.5" width="3.5" height="13" rx="1" />
-              </svg>
+                {paused ? (
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                ) : (
+                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                )}
+              </button>
             )}
-          </button>
-        )}
+          </div>
+        </div>
       </div>
 
       <p className="sr-only" aria-live="polite">
