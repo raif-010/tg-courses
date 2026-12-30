@@ -5,7 +5,9 @@ import { auth } from "@/lib/firebase";
 import { useEffect, useMemo, useState } from "react";
 import {
   collection,
+  doc,
   getCountFromServer,
+  getDoc,
   getDocs,
   orderBy,
   query,
@@ -14,6 +16,8 @@ import { db } from "@/lib/firebase";
 import Link from "next/link";
 import ContinueWatching from "@/components/continue-watching";
 import FullCourses from "@/components/full-courses";
+import HeroBanner, { type HeroBannerData } from "@/components/hero-banner";
+import UserAvatar from "@/components/user-avatar";
 
 type Course = {
   id: string;
@@ -41,15 +45,11 @@ type Creator = {
   logo?: string;
 };
 
-type Banner = {
-  id?: string;
-  title: string;
-  highlight: string;
-  subtitle: string;
-  details: string;
-  tag: string;
-  course: string;
-  image: string;
+type Account = {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL: string;
 };
 
 type ProgressItem = {
@@ -66,7 +66,6 @@ type ProgressItem = {
 };
 
 export default function Home() {
-  const [slide, setSlide] = useState(0);
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
@@ -77,21 +76,46 @@ export default function Home() {
   const [creators, setCreators] = useState<Creator[]>([]);
   const [loadingCreators, setLoadingCreators] = useState(true);
 
-  const [banners, setBanners] = useState<Banner[]>([]);
+  const [banners, setBanners] = useState<HeroBannerData[]>([]);
   const [loadingBanners, setLoadingBanners] = useState(true);
 
   // Logged-in user state
-  const [user, setUser] = useState<{ uid: string } | null>(null);
+  const [user, setUser] = useState<Account | null>(null);
   const [progressList, setProgressList] = useState<ProgressItem[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     const unsub = onAuthStateChanged(auth, async (u) => {
-      setUser(u ? { uid: u.uid } : null);
       if (!u) {
+        setUser(null);
         setProgressList([]);
         return;
       }
+      setUser({
+        uid: u.uid,
+        displayName: u.displayName ?? "",
+        email: u.email ?? "",
+        photoURL: u.photoURL ?? "",
+      });
+
+      try {
+        const profileSnap = await getDoc(doc(db, "users", u.uid));
+        if (!cancelled && profileSnap.exists()) {
+          const profile = profileSnap.data();
+          setUser((prev) =>
+            prev && prev.uid === u.uid
+              ? {
+                  ...prev,
+                  displayName: profile.displayName ?? prev.displayName,
+                  photoURL: profile.photoURL ?? prev.photoURL,
+                }
+              : prev
+          );
+        }
+      } catch (err) {
+        console.error("Failed to load profile:", err);
+      }
+
       try {
         const snap = await getDocs(collection(db, "users", u.uid, "progress"));
         const list: ProgressItem[] = snap.docs.map((d) => {
@@ -230,7 +254,7 @@ export default function Home() {
     async function loadBanners() {
       try {
         const snap = await getDocs(collection(db, "banners"));
-        const list: Banner[] = snap.docs.map((docSnap) => {
+        const list: HeroBannerData[] = snap.docs.map((docSnap) => {
           const data = docSnap.data();
           return {
             id: docSnap.id,
@@ -255,10 +279,6 @@ export default function Home() {
     loadCreators();
     loadBanners();
   }, []);
-
-  const activeSlides = banners;
-  const current =
-    banners.length > 0 ? banners[slide % banners.length] : null;
 
   const filteredCourses = courses.filter((course) => {
     const matchesCategory =
@@ -295,34 +315,28 @@ export default function Home() {
     ? `${category} courses`
     : "Full courses";
 
-  function nextSlide() {
-    setSlide((old) => (old + 1) % activeSlides.length);
-  }
-
-  function previousSlide() {
-    setSlide(
-      (old) => (old - 1 + activeSlides.length) % activeSlides.length
-    );
-  }
-
   return (
     <main className="min-h-screen overflow-hidden bg-[#020a08] text-white">
       {/* NAVIGATION */}
-      <header className="sticky top-0 z-50 border-b border-emerald-100/10 bg-[#020a08]/90 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            <span className="text-3xl text-orange-400">⬡</span>
-            <span className="text-xl font-extrabold tracking-tight">
-              TG Courses
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#020a08]/85 backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+          <Link href="/" className="flex items-center" aria-label="TG Courses home">
+            <span className="font-display text-[26px] uppercase leading-none tracking-[0.02em] text-orange-500">
+              TGCourses
             </span>
           </Link>
 
-          <nav className="flex flex-wrap items-center justify-center gap-2">
+          <nav
+            aria-label="Primary"
+            className="order-3 flex w-full items-center justify-center gap-1 rounded-full border border-white/10 bg-black/50 p-1 backdrop-blur-xl sm:order-none sm:w-auto"
+          >
             <Link
               href="/"
-              className="glass-button rounded-full px-4 py-2 text-sm shadow-[0_0_18px_#f9731644]"
+              aria-current="page"
+              className="flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1.5 text-[13px] font-medium text-white"
             >
-              🏠 Home
+              <HomeIcon />
+              Home
             </Link>
 
             <a
@@ -331,12 +345,14 @@ export default function Home() {
                 setCategory("All");
                 setFreeOnly(false);
               }}
-              className="glass-button rounded-full px-4 py-2 text-sm"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
             >
-              📖 Courses
+              <CoursesIcon />
+              Courses
             </a>
 
             <button
+              type="button"
               onClick={() => {
                 setFreeOnly(true);
                 setCategory("All");
@@ -344,34 +360,41 @@ export default function Home() {
                   behavior: "smooth",
                 });
               }}
-              className="glass-button rounded-full px-4 py-2 text-sm"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
             >
-              🎁 Free
+              <DownloadIcon />
+              Free
             </button>
 
             <a
               href="mailto:support@tgcourses.com"
-              className="glass-button rounded-full px-4 py-2 text-sm"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
             >
-              ✉ Contact
+              <MailIcon />
+              Contact
             </a>
           </nav>
 
           {user ? (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/dashboard"
-                className="glass-button rounded-full px-4 py-2 text-sm"
-              >
-                🎓 Dashboard
-              </Link>
-            </div>
+            <Link
+              href="/dashboard"
+              aria-label="Open your account dashboard"
+              title={user.displayName || user.email || "Account"}
+              className="shrink-0 rounded-full ring-2 ring-amber-400/80 ring-offset-2 ring-offset-[#020a08] transition hover:ring-orange-400"
+            >
+              <UserAvatar
+                photoURL={user.photoURL}
+                name={user.displayName}
+                email={user.email}
+                className="h-9 w-9 text-[13px]"
+              />
+            </Link>
           ) : (
             <Link
               href="/login"
-              className="glass-button rounded-full px-5 py-2.5 text-sm"
+              className="glass-button rounded-full px-5 py-2 text-[13px] font-semibold"
             >
-              ⇥ Log in
+              Log in
             </Link>
           )}
         </div>
@@ -379,98 +402,11 @@ export default function Home() {
 
       <div className="mx-auto max-w-[1500px] space-y-3 px-4 pb-16 pt-4 sm:px-8">
         {/* FEATURED COURSE SLIDER */}
-        {loadingBanners ? (
-          <div
-            aria-hidden
-            className="min-h-[270px] animate-pulse rounded-[24px] border border-emerald-300/20 bg-emerald-900/20 sm:min-h-[310px]"
-          />
-        ) : current ? (
-        <section className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
-          <div
-            className="absolute inset-0 bg-cover bg-center opacity-35 transition-all duration-500"
-            style={{
-              backgroundImage: `url("${current.image}")`,
-            }}
-          />
-
-          <div className="absolute inset-0 bg-gradient-to-r from-[#00351e]/95 via-[#00351e]/85 to-transparent" />
-
-          <div className="relative z-10 flex min-h-[270px] items-center px-7 py-8 sm:min-h-[310px] sm:px-20">
-            <div className="max-w-3xl">
-              <span className="inline-block rounded-full border border-red-300/30 bg-red-700/80 px-4 py-1 text-xs font-bold tracking-wide backdrop-blur-xl">
-                {current.tag}
-              </span>
-
-              <h1 className="mt-4 text-3xl font-black leading-tight sm:text-5xl lg:text-6xl">
-                {current.title}{" "}
-                <span className="text-orange-400">
-                  {current.highlight}
-                </span>
-              </h1>
-
-              <p className="mt-3 text-sm font-medium text-white sm:text-base">
-                {current.subtitle}
-              </p>
-
-              <p className="mt-2 text-xs text-emerald-100 sm:text-sm">
-                {current.details} • ⭐ Top Rated
-              </p>
-
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  href={
-                    user
-                      ? `/courses/${current.course}`
-                      : `/login?course=${current.course}`
-                  }
-                  className="glass-button-orange rounded-full px-5 py-3 text-sm font-bold"
-                >
-                  ▶ Open Course ›
-                </Link>
-
-                <Link
-                  href={user ? "/dashboard" : "/login"}
-                  className="glass-button rounded-full px-5 py-3 text-sm font-semibold"
-                >
-                  ♡ Save to Dashboard
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* SLIDER ARROWS */}
-          <button
-            onClick={previousSlide}
-            aria-label="Previous featured course"
-            className="glass-button absolute left-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
-          >
-            ‹
-          </button>
-
-          <button
-            onClick={nextSlide}
-            aria-label="Next featured course"
-            className="glass-button absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-2xl"
-          >
-            ›
-          </button>
-
-          <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
-            {activeSlides.map((item, index) => (
-              <button
-                key={item.id ?? item.title}
-                onClick={() => setSlide(index)}
-                aria-label={`Show slide ${index + 1}`}
-                className={`h-3 w-3 rounded-full transition ${
-                  slide === index
-                    ? "scale-110 bg-orange-500 shadow-[0_0_10px_#f97316]"
-                    : "bg-white/50"
-                }`}
-              />
-            ))}
-          </div>
-        </section>
-        ) : null}
+        <HeroBanner
+          banners={banners}
+          loading={loadingBanners}
+          signedIn={!!user}
+        />
 
         {/* CONTINUE WATCHING — directly under the banner */}
         {user && progressList.length > 0 && (
@@ -574,5 +510,53 @@ export default function Home() {
         </footer>
       </div>
     </main>
+  );
+}
+
+const iconProps = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  className: "h-4 w-4",
+  "aria-hidden": true,
+};
+
+function HomeIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M3.5 10.5 12 3.5l8.5 7" />
+      <path d="M5.5 9.5V20h13V9.5" />
+    </svg>
+  );
+}
+
+function CoursesIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+      <path d="M4 5.5v15" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M12 4v10" />
+      <path d="m8.5 10.5 3.5 3.5 3.5-3.5" />
+      <path d="M5 19.5h14" />
+    </svg>
+  );
+}
+
+function MailIcon() {
+  return (
+    <svg {...iconProps}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="m4 7 8 6 8-6" />
+    </svg>
   );
 }

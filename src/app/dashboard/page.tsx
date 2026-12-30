@@ -13,6 +13,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import UserAvatar from "@/components/user-avatar";
 
 type Enrollment = {
   courseId: string;
@@ -27,6 +28,7 @@ export default function DashboardPage() {
   const [authChecked, setAuthChecked] = useState(false);
 
   const [displayName, setDisplayName] = useState("");
+  const [photoURL, setPhotoURL] = useState("");
   const [phone, setPhone] = useState("");
   const [school, setSchool] = useState("");
   const [className, setClassName] = useState("");
@@ -57,6 +59,7 @@ export default function DashboardPage() {
       if (userSnap.exists()) {
         const d = userSnap.data();
         setDisplayName(d.displayName ?? user.displayName ?? "");
+        setPhotoURL(d.photoURL ?? user.photoURL ?? "");
         setPhone(d.phone ?? "");
         setSchool(d.school ?? "");
         setClassName(d.className ?? "");
@@ -65,9 +68,11 @@ export default function DashboardPage() {
         await setDoc(userRef, {
           email: user.email ?? "",
           displayName: user.displayName ?? "",
+          photoURL: user.photoURL ?? "",
           role: "student",
         });
         setDisplayName(user.displayName ?? "");
+        setPhotoURL(user.photoURL ?? "");
       }
 
       // Load enrollments
@@ -105,6 +110,7 @@ export default function DashboardPage() {
     try {
       await updateDoc(doc(db, "users", user.uid), {
         displayName: displayName.trim(),
+        photoURL: photoURL.trim(),
         phone: phone.trim(),
         school: school.trim(),
         className: className.trim(),
@@ -138,9 +144,17 @@ export default function DashboardPage() {
     <main className="min-h-screen bg-[#020a08] text-white">
       <div className="mx-auto max-w-[1100px] px-4 py-8 sm:px-8">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold">My Dashboard</h1>
-            <p className="text-sm text-gray-400">{user?.email}</p>
+          <div className="flex items-center gap-3">
+            <UserAvatar
+              photoURL={photoURL || user?.photoURL}
+              name={displayName || user?.displayName}
+              email={user?.email}
+              className="h-12 w-12 text-lg ring-2 ring-amber-400/80 ring-offset-2 ring-offset-[#020a08]"
+            />
+            <div>
+              <h1 className="text-2xl font-bold">My Dashboard</h1>
+              <p className="text-sm text-gray-400">{user?.email}</p>
+            </div>
           </div>
           <div className="flex gap-2">
             <Link href="/" className="glass-button rounded-full px-4 py-2 text-sm">
@@ -225,6 +239,30 @@ export default function DashboardPage() {
               className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 space-y-4"
             >
               <h2 className="text-lg font-bold">Profile</h2>
+
+              <div>
+                <label
+                  htmlFor="profile-photo"
+                  className="block text-xs text-gray-400 mb-1"
+                >
+                  Profile picture URL
+                </label>
+                <div className="flex items-center gap-3">
+                  <UserAvatar
+                    photoURL={photoURL || user?.photoURL}
+                    name={displayName || user?.displayName}
+                    email={user?.email}
+                    className="h-11 w-11 text-base"
+                  />
+                  <input
+                    id="profile-photo"
+                    value={photoURL}
+                    onChange={(e) => setPhotoURL(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full rounded-xl bg-black/30 border border-white/15 px-3 py-2 text-sm outline-none focus:border-orange-400"
+                  />
+                </div>
+              </div>
 
               <div>
                 <label className="block text-xs text-gray-400 mb-1">
