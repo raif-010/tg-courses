@@ -11,6 +11,8 @@ import {
   getDoc,
   updateDoc,
   setDoc,
+  query,
+  where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import UserAvatar from "@/components/user-avatar";
@@ -75,20 +77,51 @@ export default function DashboardPage() {
         setPhotoURL(user.photoURL ?? "");
       }
 
-      // Load enrollments
-      const enrollSnap = await getDocs(
-        collection(db, "users", user.uid, "enrollments")
-      );
-      const list: Enrollment[] = enrollSnap.docs.map((d) => {
+      // Pending requests stay in accessRequests until an admin approves them
+      // and creates the enrollment doc, so load both sources.
+      const [enrollSnap, requestSnap] = await Promise.all([
+        getDocs(collection(db, "users", user.uid, "enrollments")),
+        getDocs(
+          query(
+            collection(db, "accessRequests"),
+            where("uid", "==", user.uid)
+          )
+        ).catch((err) => {
+          console.warn("Could not load access requests:", err);
+          return null;
+        }),
+      ]);
+
+      const byCourse = new Map<string, Enrollment>();
+      enrollSnap.docs.forEach((d) => {
         const data = d.data();
-        return {
+        byCourse.set(d.id, {
           courseId: d.id,
           courseTitle: data.courseTitle ?? d.id,
           status: data.status ?? "pending",
           accessType: data.accessType ?? "",
-        };
+        });
       });
-      setEnrollments(list);
+
+      requestSnap?.docs.forEach((d) => {
+        const data = d.data();
+        const requestCourseId = data.courseId ?? "";
+        if (!requestCourseId) return;
+        const status = data.status ?? "pending";
+        const existing = byCourse.get(requestCourseId);
+        if (!existing) {
+          byCourse.set(requestCourseId, {
+            courseId: requestCourseId,
+            courseTitle: data.courseTitle ?? requestCourseId,
+            status,
+            accessType: data.accessType ?? "",
+          });
+        } else if (existing.status === "pending" && status !== "pending") {
+          existing.status = status;
+        }
+      });
+
+      setEnrollments([...byCourse.values()]);
     } catch (err) {
       console.error(err);
     } finally {

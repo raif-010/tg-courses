@@ -52,12 +52,11 @@ service cloud.firestore {
         allow read, write: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       }
 
+      // Enrollments are written only by admins when they approve or reject
+      // an access request. Students only create accessRequests.
       match /enrollments/{courseId} {
         allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-        allow create: if isSignedIn()
-          && request.auth.uid == userId
-          && request.resource.data.status == 'pending';
-        allow update, delete: if isAdmin();
+        allow create, update, delete: if isAdmin();
       }
     }
 

@@ -243,22 +243,15 @@ function CourseDetail() {
     setError("");
 
     try {
-      if (enrollmentStatus === null) {
-        await setDoc(doc(db, "users", user.uid, "enrollments", courseId), {
-          courseId,
-          courseTitle: course.title,
-          courseImage: course.image,
-          accessType: course.access,
-          status: "pending",
-          requestedAt: serverTimestamp(),
-        });
-      }
-
+      // Enrollment docs are admin-written, so the request lives in
+      // accessRequests until an admin approves it and creates the enrollment.
       if (requestStatus === null) {
         const profileSnap = await getDoc(doc(db, "users", user.uid));
+        const profileData = profileSnap.data();
         const profileName =
-          profileSnap.data()?.name ||
-          profileSnap.data()?.fullName ||
+          profileData?.displayName ||
+          profileData?.name ||
+          profileData?.fullName ||
           user.displayName ||
           user.email ||
           "Student";
@@ -269,6 +262,7 @@ function CourseDetail() {
           userName: profileName,
           courseId,
           courseTitle: course.title,
+          courseImage: course.image,
           accessType: course.access,
           status: "pending",
           requestedAt: serverTimestamp(),
@@ -288,12 +282,11 @@ function CourseDetail() {
     !!course &&
     (course.access === "free" ||
       isAdmin ||
-      enrollmentStatus === "approved");
+      enrollmentStatus === "approved" ||
+      requestStatus === "approved");
 
   const pending =
-    enrollmentStatus === "pending" ||
-    requestStatus === "pending" ||
-    (enrollmentStatus === "approved" && requestStatus !== "approved");
+    enrollmentStatus === "pending" || requestStatus === "pending";
 
   const tabs: CourseTabItem[] = [
     { id: "lessons", label: "Lessons", count: lessons.length },

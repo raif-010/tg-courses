@@ -34,6 +34,7 @@ export default function SiteHeader({
 }: SiteHeaderProps) {
   const router = useRouter();
   const [user, setUser] = useState<HeaderAccount | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -41,7 +42,10 @@ export default function SiteHeader({
     let cancelled = false;
     const unsubscribe = onAuthStateChanged(auth, async (current) => {
       if (!current) {
-        if (!cancelled) setUser(null);
+        if (!cancelled) {
+          setUser(null);
+          setIsAdmin(false);
+        }
         return;
       }
       if (!cancelled) {
@@ -55,6 +59,7 @@ export default function SiteHeader({
         const profileSnap = await getDoc(doc(db, "users", current.uid));
         if (!cancelled && profileSnap.exists()) {
           const profile = profileSnap.data();
+          setIsAdmin(profile.role === "admin");
           setUser((previous) =>
             previous
               ? {
@@ -180,19 +185,29 @@ export default function SiteHeader({
           )}
 
           {user ? (
-            <Link
-              href="/profile"
-              aria-label="Open your profile"
-              title={user.displayName || user.email || "Account"}
-              className="shrink-0 rounded-full ring-1 ring-white/20 transition hover:ring-white/50"
-            >
-              <UserAvatar
-                photoURL={user.photoURL}
-                name={user.displayName}
-                email={user.email}
-                className="h-8 w-8 text-[12px]"
-              />
-            </Link>
+            <>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  className="shrink-0 rounded-lg border border-brand/50 bg-brand/15 px-3 py-2 text-[12px] font-semibold leading-none text-brand transition hover:bg-brand/25 sm:px-3.5 sm:text-[12.5px]"
+                >
+                  Admin
+                </Link>
+              )}
+              <Link
+                href="/profile"
+                aria-label="Open your profile"
+                title={user.displayName || user.email || "Account"}
+                className="shrink-0 rounded-full ring-1 ring-white/20 transition hover:ring-white/50"
+              >
+                <UserAvatar
+                  photoURL={user.photoURL}
+                  name={user.displayName}
+                  email={user.email}
+                  className="h-8 w-8 text-[12px]"
+                />
+              </Link>
+            </>
           ) : (
             <Link
               href="/login"

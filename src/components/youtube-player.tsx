@@ -309,20 +309,6 @@ export default function CustomYouTubePlayer({
       } else {
         player.setPlaybackQuality?.(quality);
       }
-      console.log(
-        "[v0] quality requested",
-        quality,
-        "current:",
-        player.getPlaybackQuality?.()
-      );
-      window.setTimeout(() => {
-        console.log(
-          "[v0] quality after 3s",
-          quality,
-          "current:",
-          playerRef.current?.getPlaybackQuality?.()
-        );
-      }, 3000);
     } catch {
       // Quality can only be changed once playback has started.
     }

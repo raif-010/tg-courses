@@ -6,8 +6,8 @@ import {
   getDocs,
   doc,
   updateDoc,
-  query,
-  orderBy,
+  setDoc,
+  serverTimestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
@@ -18,8 +18,10 @@ type AccessRequest = {
   userName: string;
   courseId: string;
   courseTitle: string;
+  courseImage: string;
   accessType: string;
   status: "pending" | "approved" | "rejected";
+  requestedAt: number;
 };
 
 export default function AdminPaymentsPage() {
@@ -35,6 +37,7 @@ export default function AdminPaymentsPage() {
       const snap = await getDocs(collection(db, "accessRequests"));
       const list: AccessRequest[] = snap.docs.map((d) => {
         const data = d.data();
+        const requestedAt = data.requestedAt;
         return {
           id: d.id,
           uid: data.uid ?? "",
@@ -42,12 +45,16 @@ export default function AdminPaymentsPage() {
           userName: data.userName ?? "",
           courseId: data.courseId ?? "",
           courseTitle: data.courseTitle ?? "",
+          courseImage: data.courseImage ?? "",
           accessType: data.accessType ?? "",
           status: data.status ?? "pending",
+          requestedAt:
+            typeof requestedAt?.toMillis === "function"
+              ? requestedAt.toMillis()
+              : 0,
         };
       });
-      // Sort newest first by requestedAt if available
-      list.sort((a, b) => b.id.localeCompare(a.id));
+      list.sort((a, b) => b.requestedAt - a.requestedAt);
       setRequests(list);
     } catch (err) {
       console.error(err);
@@ -62,21 +69,33 @@ export default function AdminPaymentsPage() {
   }, []);
 
   async function handleDecision(req: AccessRequest, decision: "approved" | "rejected") {
+    if (!req.uid || !req.courseId) {
+      setError("This request is missing student or course details.");
+      return;
+    }
+
     setBusyId(req.id);
     setError("");
     try {
-      // 1. Update accessRequests doc
-      await updateDoc(doc(db, "accessRequests", req.id), {
-        status: decision,
-      });
-
-      // 2. Update student's enrollment doc
-      await updateDoc(
+      // Create the student's enrollment doc (or update it if it already
+      // exists) first, so access opens only after the grant is recorded.
+      await setDoc(
         doc(db, "users", req.uid, "enrollments", req.courseId),
         {
+          courseId: req.courseId,
+          courseTitle: req.courseTitle,
+          ...(req.courseImage ? { courseImage: req.courseImage } : {}),
+          accessType: req.accessType,
           status: decision,
-        }
+          decidedAt: serverTimestamp(),
+        },
+        { merge: true }
       );
+
+      await updateDoc(doc(db, "accessRequests", req.id), {
+        status: decision,
+        decidedAt: serverTimestamp(),
+      });
 
       await loadRequests();
     } catch (err) {
