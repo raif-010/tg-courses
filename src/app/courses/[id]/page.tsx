@@ -93,7 +93,14 @@ function CourseDetail() {
     async (uid: string) => {
       const [enrollmentSnap, requestSnap] = await Promise.all([
         getDoc(doc(db, "users", uid, "enrollments", courseId)),
-        getDoc(doc(db, "accessRequests", `${uid}_${courseId}`)),
+        getDoc(doc(db, "accessRequests", `${uid}_${courseId}`)).catch((err) => {
+          // Older rule versions reject reads of a missing request doc; treat
+          // that as "no request yet" instead of failing the whole course page.
+          if ((err as { code?: string })?.code === "permission-denied") {
+            return null;
+          }
+          throw err;
+        }),
       ]);
 
       setEnrollmentStatus(
@@ -102,7 +109,7 @@ function CourseDetail() {
           : null
       );
       setRequestStatus(
-        requestSnap.exists()
+        requestSnap?.exists()
           ? ((requestSnap.data().status ?? "pending") as RequestStatus)
           : null
       );

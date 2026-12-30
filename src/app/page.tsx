@@ -583,7 +583,7 @@ export default function Home() {
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
 
                     <span className="absolute right-2 top-2 rounded-full border border-emerald-300/40 bg-emerald-600/80 px-3 py-1 text-[10px] font-bold backdrop-blur-lg">
-                      HSC &apos;26
+                      {course.category || "Course"}
                     </span>
 
                     <span className="absolute bottom-2 left-3 rounded-full border border-white/20 bg-black/40 px-2 py-1 text-[10px] backdrop-blur-xl">
