@@ -8,10 +8,13 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
+  where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import LastWatched from "@/components/profile/last-watched";
+import MyCourses from "@/components/profile/my-courses";
 import ProfileHeader from "@/components/profile/profile-header";
 import QuickActions from "@/components/profile/quick-actions";
 import SettingsPanel from "@/components/profile/settings-panel";
@@ -20,6 +23,7 @@ import SiteHeader from "@/components/site-header";
 import {
   formatLastSync,
   isLessonCompleted,
+  type CourseAccessEntry,
   type ProfileRecord,
   type ProgressEntry,
 } from "@/lib/profile";
@@ -37,6 +41,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [progress, setProgress] = useState<ProgressEntry[]>([]);
+  const [courses, setCourses] = useState<CourseAccessEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -84,7 +89,19 @@ export default function ProfilePage() {
       }
 
       try {
-        const snap = await getDocs(collection(db, "users", user.uid, "progress"));
+        const [snap, enrollSnap, requestSnap] = await Promise.all([
+          getDocs(collection(db, "users", user.uid, "progress")),
+          getDocs(collection(db, "users", user.uid, "enrollments")),
+          getDocs(
+            query(
+              collection(db, "accessRequests"),
+              where("uid", "==", user.uid)
+            )
+          ).catch((err) => {
+            console.warn("Could not load access requests:", err);
+            return null;
+          }),
+        ]);
         const list: ProgressEntry[] = snap.docs.map((docSnap) => {
           const data = docSnap.data();
           const order = Number(data.lessonOrder);
@@ -103,6 +120,58 @@ export default function ProfilePage() {
         });
         list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
         if (!cancelled) setProgress(list);
+
+        // Pending requests live in accessRequests until an admin approves
+        // them and writes the enrollment doc, so merge both sources.
+        const byCourse = new Map<string, CourseAccessEntry>();
+        enrollSnap.docs.forEach((enrollDoc) => {
+          const data = enrollDoc.data();
+          byCourse.set(enrollDoc.id, {
+            courseId: enrollDoc.id,
+            courseTitle: data.courseTitle ?? enrollDoc.id,
+            courseImage: data.courseImage ?? "",
+            status: data.status ?? "pending",
+            accessType: data.accessType ?? "",
+          });
+        });
+        requestSnap?.docs.forEach((requestDoc) => {
+          const data = requestDoc.data();
+          const requestCourseId = data.courseId ?? "";
+          if (!requestCourseId) return;
+          const status = data.status ?? "pending";
+          const existing = byCourse.get(requestCourseId);
+          if (!existing) {
+            byCourse.set(requestCourseId, {
+              courseId: requestCourseId,
+              courseTitle: data.courseTitle ?? requestCourseId,
+              courseImage: data.courseImage ?? "",
+              status,
+              accessType: data.accessType ?? "",
+            });
+          } else if (existing.status === "pending" && status !== "pending") {
+            existing.status = status;
+          }
+        });
+        const visibleCourses = [...byCourse.values()].filter(
+          (course) =>
+            course.status === "approved" || course.status === "pending"
+        );
+        await Promise.all(
+          visibleCourses.map(async (entry) => {
+            try {
+              const courseSnap = await getDoc(
+                doc(db, "courses", entry.courseId)
+              );
+              if (!courseSnap.exists()) return;
+              const courseData = courseSnap.data();
+              if (courseData.image) entry.courseImage = courseData.image;
+              if (courseData.title) entry.courseTitle = courseData.title;
+            } catch {
+              // Keep the enrollment snapshot if the course cannot be read.
+            }
+          })
+        );
+        if (!cancelled) setCourses(visibleCourses);
       } catch (err) {
         console.error("Failed to load watch history:", err);
       } finally {
@@ -177,6 +246,8 @@ export default function ProfilePage() {
           watchedSeconds={stats.watchedSeconds}
           onSaved={(next) => setProfile(next)}
         />
+
+        <MyCourses items={courses} />
 
         <LastWatched items={progress.slice(0, 4)} />
 

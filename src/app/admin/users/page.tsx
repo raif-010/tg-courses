@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, deleteDoc, doc, getDocs, updateDoc } from "firebase/firestore";
-import { Search, ShieldCheck, ShieldOff, Trash2, UserCog } from "lucide-react";
+import { BookOpen, Search, ShieldCheck, ShieldOff, Trash2, UserCog } from "lucide-react";
 import {
   AdminPanel,
   Badge,
@@ -20,6 +20,13 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { logAdminAction } from "@/lib/site-settings";
 
+type UserCourse = {
+  courseId: string;
+  courseTitle: string;
+  status: string;
+  accessType: string;
+};
+
 type UserDoc = {
   id: string;
   email: string;
@@ -30,6 +37,13 @@ type UserDoc = {
   role: string;
   suspended: boolean;
   joinedAt: number;
+  courses: UserCourse[];
+};
+
+const COURSE_STATUS_ORDER: Record<string, number> = {
+  approved: 0,
+  pending: 1,
+  rejected: 2,
 };
 
 function toMillis(value: unknown): number {
@@ -68,20 +82,46 @@ export default function AdminUsersPage() {
     setLoading(true);
     try {
       const snap = await getDocs(collection(db, "users"));
-      const list: UserDoc[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          email: data.email ?? "",
-          displayName: data.displayName ?? "",
-          phone: data.phone ?? "",
-          school: data.school ?? "",
-          className: data.className ?? "",
-          role: data.role === "admin" ? "admin" : "student",
-          suspended: data.suspended === true,
-          joinedAt: toMillis(data.createdAt),
-        };
-      });
+      const list: UserDoc[] = await Promise.all(
+        snap.docs.map(async (d) => {
+          const data = d.data();
+          let courses: UserCourse[] = [];
+          try {
+            const enrollSnap = await getDocs(
+              collection(db, "users", d.id, "enrollments")
+            );
+            courses = enrollSnap.docs.map((enrollDoc) => {
+              const row = enrollDoc.data();
+              return {
+                courseId: enrollDoc.id,
+                courseTitle: row.courseTitle ?? enrollDoc.id,
+                status: row.status ?? "pending",
+                accessType: row.accessType ?? "",
+              };
+            });
+            courses.sort(
+              (a, b) =>
+                (COURSE_STATUS_ORDER[a.status] ?? 9) -
+                  (COURSE_STATUS_ORDER[b.status] ?? 9) ||
+                a.courseTitle.localeCompare(b.courseTitle)
+            );
+          } catch (err) {
+            console.warn(`Failed to load courses for user ${d.id}:`, err);
+          }
+          return {
+            id: d.id,
+            email: data.email ?? "",
+            displayName: data.displayName ?? "",
+            phone: data.phone ?? "",
+            school: data.school ?? "",
+            className: data.className ?? "",
+            role: data.role === "admin" ? "admin" : "student",
+            suspended: data.suspended === true,
+            joinedAt: toMillis(data.createdAt),
+            courses,
+          };
+        })
+      );
       setUsers(list);
       setLoadedAt(Date.now());
     } catch (err) {
@@ -270,7 +310,7 @@ export default function AdminUsersPage() {
     <div>
       <PageHeading
         title="Users"
-        description="Every registered account. Edit profiles, grant admin access, pause sign-ins or remove a profile."
+        description="Every registered account with the courses they have bought or requested. Edit profiles, grant admin access, pause sign-ins or remove a profile."
       />
 
       {(error || notice) && (
@@ -487,6 +527,40 @@ export default function AdminUsersPage() {
                           ? `Joined ${new Date(u.joinedAt).toLocaleDateString()}`
                           : "Join date unknown"}
                       </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="sr-only">Courses:</span>
+                        {u.courses.length === 0 ? (
+                          <span className="text-[11.5px] text-white/35">
+                            No courses yet
+                          </span>
+                        ) : (
+                          u.courses.map((course) => (
+                            <span
+                              key={course.courseId}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] py-1 pl-2 pr-1.5 text-[11.5px] leading-none text-white/80"
+                            >
+                              <BookOpen
+                                className="h-3 w-3 shrink-0 text-white/40"
+                                aria-hidden="true"
+                              />
+                              <span className="max-w-[220px] truncate">
+                                {course.courseTitle}
+                              </span>
+                              <Badge
+                                tone={
+                                  course.status === "approved"
+                                    ? "success"
+                                    : course.status === "rejected"
+                                      ? "danger"
+                                      : "warning"
+                                }
+                              >
+                                {course.status}
+                              </Badge>
+                            </span>
+                          ))
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2">

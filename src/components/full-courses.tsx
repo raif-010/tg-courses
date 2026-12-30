@@ -31,7 +31,7 @@ export default function FullCourses({
   signedIn,
   progressByCourse,
 }: FullCoursesProps) {
-  const [selectedBatch, setSelectedBatch] = useState("");
+  const [selectedBatch, setSelectedBatch] = useState<string | null>(null);
 
   const batches = useMemo(
     () =>
@@ -43,12 +43,16 @@ export default function FullCourses({
     [courses]
   );
 
-  const activeBatch = batches.includes(selectedBatch)
-    ? selectedBatch
-    : batches[0] ?? "";
-  const visibleCourses = courses.filter(
-    (course) => course.batch === activeBatch
-  );
+  const activeBatch =
+    selectedBatch && batches.includes(selectedBatch) ? selectedBatch : null;
+  const visibleCourses = activeBatch
+    ? courses.filter((course) => course.batch === activeBatch)
+    : courses;
+
+  const batchFilters: { value: string | null; label: string }[] = [
+    { value: null, label: "All Courses" },
+    ...batches.map((batch) => ({ value: batch, label: batch })),
+  ];
 
   return (
     <section
@@ -63,19 +67,19 @@ export default function FullCourses({
         {title}
       </h2>
 
-      {!loading && batches.length > 0 && (
+      {!loading && courses.length > 0 && (
         <div
           role="group"
-          aria-label="Filter courses by class"
+          aria-label="Filter courses"
           className="mt-3.5 flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {batches.map((batch) => {
-            const active = batch === activeBatch;
+          {batchFilters.map((filter) => {
+            const active = filter.value === activeBatch;
             return (
               <button
-                key={batch}
+                key={filter.value ?? "all"}
                 type="button"
-                onClick={() => setSelectedBatch(batch)}
+                onClick={() => setSelectedBatch(filter.value)}
                 aria-pressed={active}
                 className={`shrink-0 rounded-lg border px-4 py-2 text-[12.5px] font-semibold leading-none transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                   active
@@ -83,7 +87,7 @@ export default function FullCourses({
                     : "border-[#2a2a2a] bg-coal text-[#d0d0d0] hover:border-white/25 hover:text-white"
                 }`}
               >
-                {batch}
+                {filter.label}
               </button>
             );
           })}

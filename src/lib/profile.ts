@@ -7,6 +7,14 @@ export type ProfileRecord = {
   className: string;
 };
 
+export type CourseAccessEntry = {
+  courseId: string;
+  courseTitle: string;
+  courseImage: string;
+  status: string;
+  accessType: string;
+};
+
 export type ProgressEntry = {
   id: string;
   courseId: string;
