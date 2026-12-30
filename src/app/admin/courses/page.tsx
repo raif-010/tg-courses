@@ -11,6 +11,11 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import {
+  normalizeSyllabus,
+  parseSyllabus,
+  SYLLABUS_MAX_LENGTH,
+} from "@/lib/syllabus";
 
 type Creator = {
   id: string;
@@ -30,6 +35,7 @@ type Course = {
   subject: string;
   access: "free" | "paid" | "approval";
   image: string;
+  syllabus: string[];
 };
 
 export default function AdminCoursesPage() {
@@ -46,6 +52,7 @@ export default function AdminCoursesPage() {
   const [subject, setSubject] = useState("");
   const [access, setAccess] = useState<"free" | "paid" | "approval">("free");
   const [image, setImage] = useState("");
+  const [syllabus, setSyllabus] = useState("");
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,6 +77,7 @@ export default function AdminCoursesPage() {
           subject: data.subject ?? "",
           access: data.access ?? "free",
           image: data.image ?? "",
+          syllabus: normalizeSyllabus(data.syllabus),
         };
       });
 
@@ -110,6 +118,7 @@ export default function AdminCoursesPage() {
     setSubject("");
     setAccess("free");
     setImage("");
+    setSyllabus("");
     setEditingId(null);
     setError("");
     if (creators.length > 0) setCreatorName(creators[0].name);
@@ -141,6 +150,7 @@ export default function AdminCoursesPage() {
         image:
           image.trim() ||
           "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700",
+        syllabus: parseSyllabus(syllabus),
       };
 
       if (editingId) {
@@ -168,6 +178,7 @@ export default function AdminCoursesPage() {
     setSubject(course.subject);
     setAccess(course.access);
     setImage(course.image);
+    setSyllabus(course.syllabus.join("\n"));
     setError("");
   }
 
@@ -278,6 +289,33 @@ export default function AdminCoursesPage() {
           </div>
 
           <div className="sm:col-span-2">
+            <label
+              htmlFor="course-syllabus"
+              className="block text-xs text-gray-400 mb-1"
+            >
+              Syllabus
+            </label>
+            <textarea
+              id="course-syllabus"
+              value={syllabus}
+              onChange={(e) => setSyllabus(e.target.value)}
+              rows={6}
+              maxLength={SYLLABUS_MAX_LENGTH}
+              aria-describedby="course-syllabus-hint"
+              placeholder={
+                "One topic per line, e.g.\nChapter 1: Introduction\nChapter 2: Core concepts"
+              }
+              className="w-full resize-y rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm leading-relaxed outline-none focus:border-orange-400 focus-visible:ring-2 focus-visible:ring-orange-400/40"
+            />
+            <p
+              id="course-syllabus-hint"
+              className="mt-1 text-[11px] text-gray-500"
+            >
+              One topic per line. Shown in the Syllabus tab on the course page.
+            </p>
+          </div>
+
+          <div className="sm:col-span-2">
             <label className="block text-xs text-gray-400 mb-1">
               Thumbnail image URL
             </label>
@@ -367,6 +405,14 @@ export default function AdminCoursesPage() {
                   {course.access === "paid" && (
                     <span className="text-orange-400">● Paid</span>
                   )}
+                </p>
+
+                <p className="mt-1 text-[11px] text-gray-400">
+                  {course.syllabus.length > 0
+                    ? `Syllabus: ${course.syllabus.length} ${
+                        course.syllabus.length === 1 ? "topic" : "topics"
+                      }`
+                    : "Syllabus: not added"}
                 </p>
 
                 <div className="mt-4 flex flex-wrap gap-2">

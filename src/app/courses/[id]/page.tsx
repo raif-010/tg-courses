@@ -16,6 +16,9 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import CoursePlayer, { type PlayerLesson } from "@/components/course-player";
+import CourseSyllabus from "@/components/course-syllabus";
+import CourseAdminPanel from "@/components/course-admin-panel";
+import { normalizeSyllabus } from "@/lib/syllabus";
 
 type Course = {
   id: string;
@@ -27,9 +30,18 @@ type Course = {
   subject: string;
   access: "free" | "paid" | "approval";
   image: string;
+  syllabus: string[];
 };
 
 type RequestStatus = "pending" | "approved" | "rejected";
+
+type CourseTab = "lessons" | "syllabus" | "admin";
+
+type CourseTabItem = {
+  id: CourseTab;
+  label: string;
+  count?: number;
+};
 
 const FALLBACK_IMAGE =
   "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700";
@@ -88,6 +100,7 @@ function CourseDetail() {
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState<CourseTab>("lessons");
 
   const loadAccessState = useCallback(
     async (uid: string) => {
@@ -164,6 +177,7 @@ function CourseDetail() {
           subject: data.subject ?? "",
           access: (data.access ?? "free") as Course["access"],
           image: data.image || FALLBACK_IMAGE,
+          syllabus: normalizeSyllabus(data.syllabus),
         });
 
         setLessons(
@@ -275,6 +289,49 @@ function CourseDetail() {
     requestStatus === "pending" ||
     (enrollmentStatus === "approved" && requestStatus !== "approved");
 
+  const tabs: CourseTabItem[] = [
+    { id: "lessons", label: "Lessons", count: lessons.length },
+    {
+      id: "syllabus",
+      label: "Syllabus",
+      count: course?.syllabus.length ?? 0,
+    },
+    ...(isAdmin ? [{ id: "admin" as const, label: "Admin" }] : []),
+  ];
+
+  function handleSyllabusSaved(syllabus: string[]) {
+    setCourse((previous) =>
+      previous ? { ...previous, syllabus } : previous
+    );
+  }
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
+    if (currentIndex === -1) return;
+
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    setActiveTab(nextTab.id);
+    document.getElementById(`course-tab-${nextTab.id}`)?.focus();
+  }
+
+  function openAdminTab() {
+    if (isAdmin) setActiveTab("admin");
+  }
+
   return (
     <main className="min-h-screen bg-[#020a08] text-white">
       <header className="sticky top-0 z-50 border-b border-emerald-100/10 bg-[#020a08]/90 backdrop-blur-2xl">
@@ -382,96 +439,163 @@ function CourseDetail() {
               </p>
             )}
 
-            {/* CONTENT */}
-            {canWatch ? (
-              lessons.length === 0 ? (
-                <div className="rounded-[22px] border border-white/10 bg-white/[0.04] py-16 text-center">
-                  <p className="text-base font-bold">No lessons yet</p>
-                  <p className="mt-1 text-sm text-gray-400">
-                    This course is being prepared. Check back soon.
-                  </p>
-                </div>
-              ) : (
-                <CoursePlayer
+            {/* TABS */}
+            <div
+              role="tablist"
+              aria-label="Course sections"
+              className="flex flex-wrap items-center gap-2 rounded-[20px] border border-white/10 bg-white/[0.03] p-2"
+            >
+              {tabs.map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`course-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls="course-panel"
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={handleTabKeyDown}
+                    className={`rounded-full px-4 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 ${
+                      selected
+                        ? "glass-button-orange font-bold text-white"
+                        : "glass-button font-semibold"
+                    }`}
+                  >
+                    {tab.label}
+                    {typeof tab.count === "number" && tab.count > 0 && (
+                      <>
+                        {" "}
+                        <span className="ml-0.5 text-[11px] font-normal opacity-80">
+                          {tab.count}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* TAB PANEL */}
+            <div
+              id="course-panel"
+              role="tabpanel"
+              aria-labelledby={`course-tab-${activeTab}`}
+            >
+              {activeTab === "lessons" &&
+                (canWatch ? (
+                  lessons.length === 0 ? (
+                    <div className="rounded-[22px] border border-white/10 bg-white/[0.04] py-16 text-center">
+                      <p className="text-base font-bold">No lessons yet</p>
+                      <p className="mt-1 text-sm text-gray-400">
+                        This course is being prepared. Check back soon.
+                      </p>
+                    </div>
+                  ) : (
+                    <CoursePlayer
+                      courseId={course.id}
+                      courseTitle={course.title}
+                      courseImage={course.image}
+                      uid={user?.uid ?? ""}
+                      lessons={lessons}
+                      resumeLessonId={progress?.lessonId}
+                      resumeTime={progress?.currentTime}
+                    />
+                  )
+                ) : (
+                  <div className="space-y-5">
+                    <section className="rounded-[22px] border border-white/10 bg-white/[0.04] p-6 sm:p-8">
+                      <h2 className="text-lg font-bold">
+                        {course.access === "paid"
+                          ? "This is a paid course"
+                          : "Approval required"}
+                      </h2>
+                      <p className="mt-1 max-w-xl text-sm text-gray-400">
+                        {course.access === "paid"
+                          ? "Send an access request and the team will approve it once payment is confirmed."
+                          : "Send an access request and an admin will review it shortly."}
+                      </p>
+
+                      <div className="mt-5 flex flex-wrap items-center gap-3">
+                        {pending ? (
+                          <>
+                            <span className="rounded-full border border-yellow-300/40 bg-yellow-500/15 px-4 py-2 text-xs font-semibold text-yellow-200">
+                              Request pending — waiting for approval
+                            </span>
+                            <button
+                              type="button"
+                              onClick={refreshAccess}
+                              disabled={refreshing}
+                              className="glass-button rounded-full px-4 py-2 text-xs disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                            >
+                              {refreshing ? "Checking..." : "Check status"}
+                            </button>
+                          </>
+                        ) : enrollmentStatus === "rejected" ||
+                          requestStatus === "rejected" ? (
+                          <span className="rounded-full border border-red-400/40 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-200">
+                            Your access request was rejected. Contact support
+                            for help.
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleRequestAccess}
+                            disabled={requesting}
+                            className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+                          >
+                            {requesting
+                              ? "Sending request..."
+                              : "Request access"}
+                          </button>
+                        )}
+                      </div>
+                    </section>
+
+                    {lessons.length > 0 && (
+                      <section className="rounded-[22px] border border-white/10 bg-white/[0.04] p-4">
+                        <h2 className="mb-3 px-1 text-sm font-bold">
+                          Course lessons ({lessons.length})
+                        </h2>
+                        <ol className="flex flex-col gap-2">
+                          {lessons.map((lesson) => (
+                            <li
+                              key={lesson.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
+                            >
+                              <span className="min-w-0 truncate text-xs font-semibold">
+                                {lesson.order}. {lesson.title}
+                              </span>
+                              <span className="shrink-0 text-[11px] text-gray-400">
+                                {lesson.duration || ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                    )}
+                  </div>
+                ))}
+
+              {activeTab === "syllabus" && (
+                <CourseSyllabus
+                  syllabus={course.syllabus}
+                  isAdmin={isAdmin}
+                  onOpenAdmin={isAdmin ? openAdminTab : undefined}
+                />
+              )}
+
+              {activeTab === "admin" && isAdmin && (
+                <CourseAdminPanel
                   courseId={course.id}
                   courseTitle={course.title}
-                  courseImage={course.image}
-                  uid={user?.uid ?? ""}
-                  lessons={lessons}
-                  resumeLessonId={progress?.lessonId}
-                  resumeTime={progress?.currentTime}
+                  initialSyllabus={course.syllabus}
+                  onSyllabusSaved={handleSyllabusSaved}
                 />
-              )
-            ) : (
-              <section className="rounded-[22px] border border-white/10 bg-white/[0.04] p-6 sm:p-8">
-                <h2 className="text-lg font-bold">
-                  {course.access === "paid"
-                    ? "This is a paid course"
-                    : "Approval required"}
-                </h2>
-                <p className="mt-1 max-w-xl text-sm text-gray-400">
-                  {course.access === "paid"
-                    ? "Send an access request and the team will approve it once payment is confirmed."
-                    : "Send an access request and an admin will review it shortly."}
-                </p>
-
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  {pending ? (
-                    <>
-                      <span className="rounded-full border border-yellow-300/40 bg-yellow-500/15 px-4 py-2 text-xs font-semibold text-yellow-200">
-                        Request pending — waiting for approval
-                      </span>
-                      <button
-                        type="button"
-                        onClick={refreshAccess}
-                        disabled={refreshing}
-                        className="glass-button rounded-full px-4 py-2 text-xs disabled:opacity-50"
-                      >
-                        {refreshing ? "Checking..." : "Check status"}
-                      </button>
-                    </>
-                  ) : enrollmentStatus === "rejected" ||
-                    requestStatus === "rejected" ? (
-                    <span className="rounded-full border border-red-400/40 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-200">
-                      Your access request was rejected. Contact support for help.
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleRequestAccess}
-                      disabled={requesting}
-                      className="glass-button-orange rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-50"
-                    >
-                      {requesting ? "Sending request..." : "Request access"}
-                    </button>
-                  )}
-                </div>
-              </section>
-            )}
-
-            {/* LESSON OVERVIEW WHEN LOCKED */}
-            {!canWatch && lessons.length > 0 && (
-              <section className="rounded-[22px] border border-white/10 bg-white/[0.04] p-4">
-                <h2 className="mb-3 px-1 text-sm font-bold">
-                  Course lessons ({lessons.length})
-                </h2>
-                <ol className="flex flex-col gap-2">
-                  {lessons.map((lesson) => (
-                    <li
-                      key={lesson.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
-                    >
-                      <span className="min-w-0 truncate text-xs font-semibold">
-                        {lesson.order}. {lesson.title}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-gray-400">
-                        {lesson.duration || ""}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
+              )}
+            </div>
           </>
         )}
       </div>
