@@ -7,6 +7,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { Clapperboard, Download, Home, Search, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { auth, db } from "@/lib/firebase";
+import { useSiteSettings } from "@/components/settings-provider";
 import UserAvatar from "@/components/user-avatar";
 
 type HeaderAccount = {
@@ -33,6 +34,8 @@ export default function SiteHeader({
   overlay = false,
 }: SiteHeaderProps) {
   const router = useRouter();
+  const { settings } = useSiteSettings();
+  const brandName = settings.brand.name;
   const [user, setUser] = useState<HeaderAccount | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -96,11 +99,11 @@ export default function SiteHeader({
       <div className="mx-auto flex h-16 w-full max-w-[1340px] items-center justify-between gap-3 px-5 sm:h-[68px] sm:px-10">
         <Link
           href="/"
-          aria-label="TG Courses home"
+          aria-label={`${brandName} home`}
           className="flex shrink-0 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white/70"
         >
           <span className="font-display text-[21px] uppercase leading-none tracking-[0.02em] text-brand sm:text-[28px]">
-            TGCourses
+            {brandName}
           </span>
         </Link>
 

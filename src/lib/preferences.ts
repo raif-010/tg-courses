@@ -6,7 +6,8 @@ export type UserPreferences = {
   exam: ExamPreference;
   theme: "dark";
   pureBlack: boolean;
-  accent: string;
+  /** null means "follow the accent chosen in the admin panel". */
+  accent: string | null;
 };
 
 export type AccentChoice = {
@@ -44,7 +45,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   exam: "all",
   theme: "dark",
   pureBlack: false,
-  accent: "#e5202c",
+  accent: null,
 };
 
 const HEX_COLOR = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -83,14 +84,15 @@ export function normalizePreferences(
     accent:
       typeof accent === "string" && HEX_COLOR.test(accent.trim())
         ? accent.trim()
-        : DEFAULT_PREFERENCES.accent,
+        : null,
   };
 }
 
-export function applyPreferences(prefs: UserPreferences) {
+export function applyPreferences(prefs: UserPreferences, siteAccent?: string) {
   const root = document.documentElement;
-  root.style.setProperty("--brand", prefs.accent);
-  root.style.setProperty("--brand-ink", readableInk(prefs.accent));
+  const accent = prefs.accent ?? siteAccent ?? "#e5202c";
+  root.style.setProperty("--brand", accent);
+  root.style.setProperty("--brand-ink", readableInk(accent));
   root.style.setProperty("--night", prefs.pureBlack ? "#000000" : "#0b0b0b");
   root.dataset.pureBlack = prefs.pureBlack ? "true" : "false";
 }

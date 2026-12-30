@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Anton, Geist, Geist_Mono } from "next/font/google";
+import AnnouncementBar from "@/components/announcement-bar";
+import MaintenanceGate from "@/components/maintenance-gate";
 import PreferencesProvider from "@/components/preferences-provider";
+import SettingsProvider from "@/components/settings-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -36,7 +39,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${anton.variable} h-full bg-night antialiased`}
     >
       <body className="flex min-h-full flex-col bg-night font-sans text-frost">
-        <PreferencesProvider>{children}</PreferencesProvider>
+        <SettingsProvider>
+          <PreferencesProvider>
+            {children}
+            <AnnouncementBar />
+            <MaintenanceGate />
+          </PreferencesProvider>
+        </SettingsProvider>
       </body>
     </html>
   );

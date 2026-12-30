@@ -31,29 +31,31 @@ export const FALLBACK_COURSE_IMAGE =
 
 export async function fetchCourses(): Promise<Course[]> {
   const snap = await getDocs(collection(db, "courses"));
-  const baseList: Course[] = snap.docs.map((docSnap) => {
-    const data = docSnap.data();
-    const category = data.category ?? "HSC";
-    const batch =
-      (typeof data.batch === "string" && data.batch.trim()) || category;
-    const syllabusCount = Array.isArray(data.syllabus)
-      ? data.syllabus.length
-      : 0;
-    return {
-      id: docSnap.id,
-      title: data.title ?? "Untitled course",
-      creator: data.creator ?? "",
-      initial: data.initial ?? "",
-      duration: data.duration ?? "",
-      category,
-      subject: (data.subject ?? "").trim(),
-      batch,
-      access: (data.access ?? "free") as Access,
-      image: data.image || FALLBACK_COURSE_IMAGE,
-      isUpdated: data.isUpdated === true,
-      chapters: syllabusCount,
-    };
-  });
+  const baseList: Course[] = snap.docs
+    .filter((docSnap) => docSnap.data().status !== "draft")
+    .map((docSnap) => {
+      const data = docSnap.data();
+      const category = data.category ?? "HSC";
+      const batch =
+        (typeof data.batch === "string" && data.batch.trim()) || category;
+      const syllabusCount = Array.isArray(data.syllabus)
+        ? data.syllabus.length
+        : 0;
+      return {
+        id: docSnap.id,
+        title: data.title ?? "Untitled course",
+        creator: data.creator ?? "",
+        initial: data.initial ?? "",
+        duration: data.duration ?? "",
+        category,
+        subject: (data.subject ?? "").trim(),
+        batch,
+        access: (data.access ?? "free") as Access,
+        image: data.image || FALLBACK_COURSE_IMAGE,
+        isUpdated: data.isUpdated === true,
+        chapters: syllabusCount,
+      };
+    });
 
   return Promise.all(
     baseList.map(async (course) => {

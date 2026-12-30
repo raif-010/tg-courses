@@ -15,6 +15,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { useSiteSettings } from "@/components/settings-provider";
 import CourseWatch, { type PlayerLesson } from "@/components/course-watch";
 import CourseSyllabus from "@/components/course-syllabus";
 import CourseAdminPanel from "@/components/course-admin-panel";
@@ -102,6 +103,7 @@ function CourseDetail() {
   const [requesting, setRequesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<CourseTab>("lessons");
+  const { settings } = useSiteSettings();
 
   const loadAccessState = useCallback(
     async (uid: string) => {
@@ -284,6 +286,8 @@ function CourseDetail() {
       isAdmin ||
       enrollmentStatus === "approved" ||
       requestStatus === "approved");
+
+  const requestsOpen = settings.access.requestsEnabled;
 
   const pending =
     enrollmentStatus === "pending" || requestStatus === "pending";
@@ -523,9 +527,11 @@ function CourseDetail() {
                           : "Approval required"}
                       </h2>
                       <p className="mt-1 max-w-xl text-sm text-gray-400">
-                        {course.access === "paid"
-                          ? "Send an access request and the team will approve it once payment is confirmed."
-                          : "Send an access request and an admin will review it shortly."}
+                        {requestsOpen
+                          ? course.access === "paid"
+                            ? "Send an access request and the team will approve it once payment is confirmed."
+                            : "Send an access request and an admin will review it shortly."
+                          : settings.access.requestsMessage}
                       </p>
 
                       <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -548,6 +554,10 @@ function CourseDetail() {
                           <span className="rounded-full border border-red-400/40 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-200">
                             Your access request was rejected. Contact support
                             for help.
+                          </span>
+                        ) : !requestsOpen ? (
+                          <span className="rounded-full border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-white/70">
+                            Requests are paused right now
                           </span>
                         ) : (
                           <button

@@ -10,6 +10,7 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { isSiteSettingsId, logAdminAction } from "@/lib/site-settings";
 
 type Banner = {
   id: string;
@@ -42,19 +43,21 @@ export default function AdminBannerPage() {
     setLoading(true);
     try {
       const snap = await getDocs(collection(db, "banners"));
-      const list: Banner[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: data.title ?? "",
-          highlight: data.highlight ?? "",
-          subtitle: data.subtitle ?? "",
-          details: data.details ?? "",
-          tag: data.tag ?? "",
-          course: data.course ?? "",
-          image: data.image ?? "",
-        };
-      });
+      const list: Banner[] = snap.docs
+        .filter((d) => !isSiteSettingsId(d.id))
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: data.title ?? "",
+            highlight: data.highlight ?? "",
+            subtitle: data.subtitle ?? "",
+            details: data.details ?? "",
+            tag: data.tag ?? "",
+            course: data.course ?? "",
+            image: data.image ?? "",
+          };
+        });
       setBanners(list);
     } catch (err) {
       console.error(err);
@@ -103,8 +106,10 @@ export default function AdminBannerPage() {
 
       if (editingId) {
         await updateDoc(doc(db, "banners", editingId), payload);
+        await logAdminAction("Banner updated", payload.title);
       } else {
         await addDoc(collection(db, "banners"), payload);
+        await logAdminAction("Banner created", payload.title);
       }
 
       resetForm();
@@ -134,6 +139,7 @@ export default function AdminBannerPage() {
     if (!ok) return;
     try {
       await deleteDoc(doc(db, "banners", id));
+      await logAdminAction("Banner deleted", label);
       await loadBanners();
     } catch (err) {
       console.error(err);

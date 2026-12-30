@@ -13,6 +13,7 @@ import {
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { useSiteSettings } from "@/components/settings-provider";
 import {
   DEFAULT_PREFERENCES,
   applyPreferences,
@@ -43,6 +44,8 @@ export default function PreferencesProvider({
 }: {
   children: ReactNode;
 }) {
+  const { settings } = useSiteSettings();
+  const siteAccent = settings.brand.accent;
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [ready, setReady] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -78,8 +81,8 @@ export default function PreferencesProvider({
   }, []);
 
   useEffect(() => {
-    applyPreferences(prefs);
-  }, [prefs]);
+    applyPreferences(prefs, siteAccent);
+  }, [prefs, siteAccent]);
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {

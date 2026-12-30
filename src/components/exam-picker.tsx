@@ -11,9 +11,16 @@ const OPTIONS: { value: ExamFilter; label: string }[] = [
 type ExamPickerProps = {
   value: ExamFilter;
   onChange: (value: ExamFilter) => void;
+  title?: string;
+  description?: string;
 };
 
-export default function ExamPicker({ value, onChange }: ExamPickerProps) {
+export default function ExamPicker({
+  value,
+  onChange,
+  title = "Are you here for HSC or SSC?",
+  description = "You will only see courses for your exam. You can change it on Courses or in your profile.",
+}: ExamPickerProps) {
   return (
     <section aria-labelledby="exam-picker-heading">
       <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#191919] p-4 sm:p-5">
@@ -22,11 +29,10 @@ export default function ExamPicker({ value, onChange }: ExamPickerProps) {
             id="exam-picker-heading"
             className="text-[15px] font-bold text-white"
           >
-            Are you here for HSC or SSC?
+            {title}
           </h2>
           <p className="mt-1 text-[12.5px] leading-5 text-mist">
-            You will only see courses for your exam. You can change it on
-            Courses or in your profile.
+            {description}
           </p>
 
           <div

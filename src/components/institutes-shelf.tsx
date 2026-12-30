@@ -7,6 +7,7 @@ type InstitutesShelfProps = {
   loading?: boolean;
   id?: string;
   showViewAll?: boolean;
+  title?: string;
 };
 
 export default function InstitutesShelf({
@@ -14,6 +15,7 @@ export default function InstitutesShelf({
   loading = false,
   id,
   showViewAll = true,
+  title = "Institutes",
 }: InstitutesShelfProps) {
   if (!loading && creators.length === 0) return null;
 
@@ -28,12 +30,12 @@ export default function InstitutesShelf({
             href="/institutes"
             className="inline-flex items-center gap-1 rounded-sm outline-none transition hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white/70"
           >
-            Institutes
+            {title}
             <ChevronRight className="h-4 w-4 text-white/60" aria-hidden="true" />
           </Link>
         ) : (
           <span className="inline-flex items-center gap-1">
-            Institutes
+            {title}
             <ChevronRight className="h-4 w-4 text-white/60" aria-hidden="true" />
           </span>
         )}

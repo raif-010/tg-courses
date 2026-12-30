@@ -1,20 +1,30 @@
-import Link from "next/link";
+"use client";
 
-const FOOTER_LINKS = [
-  { label: "Help", href: "mailto:support@tgcourses.com" },
-  { label: "Contact", href: "mailto:support@tgcourses.com" },
-  { label: "Terms", href: "/legal#terms" },
-  { label: "Privacy", href: "/legal#privacy" },
-  { label: "Cookies", href: "/legal#cookies" },
-  { label: "DMCA & Copyright", href: "/legal#dmca" },
-];
+import Link from "next/link";
+import { useSiteSettings } from "@/components/settings-provider";
 
 export default function SiteFooter() {
+  const { settings } = useSiteSettings();
+  const contactEmail = settings.footer.contactEmail;
+  const brandName = settings.brand.name;
+
+  const links = [
+    { label: "Help", href: `mailto:${contactEmail}` },
+    { label: "Contact", href: `mailto:${contactEmail}` },
+    { label: "Terms", href: "/legal#terms" },
+    { label: "Privacy", href: "/legal#privacy" },
+    { label: "Cookies", href: "/legal#cookies" },
+    { label: "DMCA & Copyright", href: "/legal#dmca" },
+  ];
+
+  const copyright =
+    settings.footer.copyright.trim() || `© ${new Date().getFullYear()} ${brandName}`;
+
   return (
     <footer className="mt-14 border-t border-white/10">
       <div className="mx-auto w-full max-w-[1340px] px-5 py-9 sm:px-10">
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
-          {FOOTER_LINKS.map((link) => (
+          {links.map((link) => (
             <Link
               key={link.label}
               href={link.href}
@@ -26,12 +36,10 @@ export default function SiteFooter() {
         </nav>
 
         <p className="mt-5 max-w-[600px] text-[12px] leading-5 text-mist">
-          TG Courses hosts and owns none of the videos or notes. They all come
-          from external providers. We only put them in order. If something here
-          is yours, we take it down when you ask.
+          {settings.footer.disclaimer}
         </p>
 
-        <p className="mt-4 text-[12px] text-mist">© 2026 TG Courses</p>
+        <p className="mt-4 text-[12px] text-mist">{copyright}</p>
       </div>
     </footer>
   );

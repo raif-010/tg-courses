@@ -19,6 +19,7 @@ type HeroBannerProps = {
   banners: HeroBannerData[];
   loading: boolean;
   signedIn: boolean;
+  autoplayMs?: number;
 };
 
 const AUTOPLAY_MS = 6500;
@@ -27,6 +28,7 @@ export default function HeroBanner({
   banners,
   loading,
   signedIn,
+  autoplayMs = AUTOPLAY_MS,
 }: HeroBannerProps) {
   const [slide, setSlide] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -38,9 +40,9 @@ export default function HeroBanner({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => {
       setSlide((prev) => (prev + 1) % count);
-    }, AUTOPLAY_MS);
+    }, autoplayMs);
     return () => window.clearInterval(timer);
-  }, [count, paused, hovering]);
+  }, [count, paused, hovering, autoplayMs]);
 
   if (loading) {
     return (

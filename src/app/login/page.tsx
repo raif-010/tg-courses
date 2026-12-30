@@ -8,10 +8,12 @@ import {
   signInWithPopup,
   sendPasswordResetEmail,
   onAuthStateChanged,
+  signOut,
 } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { describeAuthError, isAuthErrorCode } from "@/lib/auth-errors";
+import { useSiteSettings } from "@/components/settings-provider";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const PROFILE_SYNC_TIMEOUT_MS = 2000;
@@ -25,10 +27,13 @@ function wait(ms: number) {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { settings } = useSiteSettings();
+  const signupsEnabled = settings.access.signupsEnabled;
   const courseId = searchParams.get("course");
   const nextUrl = courseId ? `/courses/${encodeURIComponent(courseId)}` : "/";
 
-  const [isRegister, setIsRegister] = useState(false);
+  const [registerMode, setRegisterMode] = useState(false);
+  const isRegister = registerMode && signupsEnabled;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -36,11 +41,38 @@ function LoginForm() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (user) router.replace(nextUrl);
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists() && snap.data()?.suspended === true) {
+          await signOut(auth);
+          setError(
+            "This account has been suspended. Contact support if you think this is a mistake."
+          );
+          return;
+        }
+        if (!snap.exists() && !signupsEnabled) {
+          await signOut(auth);
+          setError(
+            settings.access.signupMessage ||
+              "New sign-ups are paused right now."
+          );
+          return;
+        }
+      } catch (err) {
+        // A profile read failure should not lock the student out of the site.
+        console.warn("Could not check account status:", err);
+      }
+      router.replace(nextUrl);
     });
     return () => unsub();
-  }, [router, nextUrl]);
+  }, [
+    router,
+    nextUrl,
+    signupsEnabled,
+    settings.access.signupMessage,
+  ]);
 
   async function ensureUserDoc(u: {
     uid: string;
@@ -70,8 +102,9 @@ function LoginForm() {
     email: string | null;
     displayName: string | null;
   }) {
+    // Navigation happens in the auth listener above, which also blocks
+    // suspended accounts before they can reach a protected page.
     await Promise.race([ensureUserDoc(u), wait(PROFILE_SYNC_TIMEOUT_MS)]);
-    router.replace(nextUrl);
   }
 
   async function handleEmailAuth(e: React.FormEvent) {
@@ -267,22 +300,28 @@ function LoginForm() {
             )}
           </div>
 
-          <p className="text-center text-sm text-gray-400 mt-7">
-            {isRegister
-              ? "Already have an account?"
-              : "Don't have an account?"}{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setIsRegister(!isRegister);
-                setError("");
-                setMessage("");
-              }}
-              className="text-orange-400 font-semibold hover:text-orange-300"
-            >
-              {isRegister ? "Log in" : "Sign up"}
-            </button>
-          </p>
+          {signupsEnabled ? (
+            <p className="text-center text-sm text-gray-400 mt-7">
+              {isRegister
+                ? "Already have an account?"
+                : "Don't have an account?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setRegisterMode(!registerMode);
+                  setError("");
+                  setMessage("");
+                }}
+                className="text-orange-400 font-semibold hover:text-orange-300"
+              >
+                {isRegister ? "Log in" : "Sign up"}
+              </button>
+            </p>
+          ) : (
+            <p className="mt-7 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-center text-sm leading-relaxed text-gray-400">
+              {settings.access.signupMessage}
+            </p>
+          )}
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-7">

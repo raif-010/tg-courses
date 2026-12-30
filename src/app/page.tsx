@@ -12,6 +12,8 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { usePreferences } from "@/components/preferences-provider";
+import { useSiteSettings } from "@/components/settings-provider";
+import { isSiteSettingsId } from "@/lib/site-settings";
 import ContinueWatching, {
   type ContinueWatchingItem,
 } from "@/components/continue-watching";
@@ -43,6 +45,7 @@ type ProgressItem = ContinueWatchingItem & {
 
 export default function Home() {
   const { prefs } = usePreferences();
+  const { settings } = useSiteSettings();
   const [examChoice, setExamChoice] = useState<ExamFilter | null>(null);
   const exam: ExamFilter = examChoice ?? prefs.exam;
 
@@ -179,19 +182,21 @@ export default function Home() {
     async function loadBanners() {
       try {
         const snap = await getDocs(collection(db, "banners"));
-        const list: HeroBannerData[] = snap.docs.map((docSnap) => {
-          const data = docSnap.data();
-          return {
-            id: docSnap.id,
-            title: data.title ?? "",
-            highlight: data.highlight ?? "",
-            subtitle: data.subtitle ?? "",
-            details: data.details ?? "",
-            tag: data.tag ?? "",
-            course: data.course ?? "",
-            image: data.image ?? "",
-          };
-        });
+        const list: HeroBannerData[] = snap.docs
+          .filter((docSnap) => !isSiteSettingsId(docSnap.id))
+          .map((docSnap) => {
+            const data = docSnap.data();
+            return {
+              id: docSnap.id,
+              title: data.title ?? "",
+              highlight: data.highlight ?? "",
+              subtitle: data.subtitle ?? "",
+              details: data.details ?? "",
+              tag: data.tag ?? "",
+              course: data.course ?? "",
+              image: data.image ?? "",
+            };
+          });
         if (alive) setBanners(list);
       } catch (err) {
         console.error("Failed to load banners:", err);
@@ -233,28 +238,45 @@ export default function Home() {
     return map;
   }, [progressList]);
 
-  const showOverlayHeader = loadingBanners || banners.length > 0;
+  const showHero = settings.home.heroEnabled;
+  const showOverlayHeader =
+    showHero && (loadingBanners || banners.length > 0);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-night text-white">
       <SiteHeader active="home" overlay={showOverlayHeader} />
 
-      <HeroBanner
-        banners={banners}
-        loading={loadingBanners}
-        signedIn={!!user}
-      />
+      {showHero && (
+        <HeroBanner
+          banners={banners}
+          loading={loadingBanners}
+          signedIn={!!user}
+          autoplayMs={settings.home.heroAutoplaySeconds * 1000}
+        />
+      )}
 
       <div className="mx-auto w-full max-w-[1340px] px-5 pt-5 sm:px-10">
         <div className="space-y-8 sm:space-y-9">
-          <ExamPicker value={exam} onChange={setExamChoice} />
-
-          {user && progressList.length > 0 && (
-            <ContinueWatching items={progressList} courses={courses} />
+          {settings.home.examPickerEnabled && (
+            <ExamPicker
+              value={exam}
+              onChange={setExamChoice}
+              title={
+                settings.home.examPickerTitle.trim() ||
+                "Are you here for HSC or SSC?"
+              }
+              description={settings.home.examPickerText}
+            />
           )}
 
+          {user &&
+            progressList.length > 0 &&
+            settings.home.continueWatchingEnabled && (
+              <ContinueWatching items={progressList} courses={courses} />
+            )}
+
           <FullCourses
-            title="Full courses"
+            title={settings.home.coursesTitle}
             courses={examCourses}
             loading={loadingCourses}
             signedIn={!!user}
@@ -262,7 +284,7 @@ export default function Home() {
           />
 
           <SubjectShelf
-            title="Browse by subject"
+            title={settings.home.subjectsTitle}
             subjects={subjects}
             variant="row"
             href="/courses#subjects"
@@ -272,6 +294,7 @@ export default function Home() {
           <InstitutesShelf
             creators={creators}
             loading={loadingCreators}
+            title={settings.home.institutesTitle}
           />
         </div>
       </div>

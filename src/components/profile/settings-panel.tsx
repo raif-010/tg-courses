@@ -234,7 +234,7 @@ export default function SettingsPanel({
               >
                 {ACCENT_COLORS.map((choice) => {
                   const selected =
-                    prefs.accent.toLowerCase() === choice.value.toLowerCase();
+                    prefs.accent?.toLowerCase() === choice.value.toLowerCase();
                   return (
                     <button
                       key={choice.value}
