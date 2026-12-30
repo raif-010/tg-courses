@@ -201,6 +201,7 @@ export default function CustomYouTubePlayer({
 
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [hasPlayed, setHasPlayed] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [ended, setEnded] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -263,6 +264,7 @@ export default function CustomYouTubePlayer({
     (state: number) => {
       if (state === PLAYER_STATE.PLAYING) {
         setPlaying(true);
+        setHasPlayed(true);
         setEnded(false);
         setBuffering(false);
         try {
@@ -380,6 +382,7 @@ export default function CustomYouTubePlayer({
     setEnded(false);
     setShowIntro(false);
     setPlaying(false);
+    setHasPlayed(false);
     setBuffering(true);
     lastSecondRef.current = -1;
     try {
@@ -780,7 +783,9 @@ export default function CustomYouTubePlayer({
   const posterSource = posterFailed
     ? youtubeThumbnail(videoId, "hq")
     : youtubeThumbnail(videoId, "max");
-  const showPoster = !playing && !error && !showIntro;
+  // Overlay the thumbnail only before the first frame plays or after the video ends,
+  // so pausing mid-video keeps the paused frame visible.
+  const showPoster = (!hasPlayed || ended) && !error && !showIntro;
 
   return (
     <div
