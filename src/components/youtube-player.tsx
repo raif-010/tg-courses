@@ -145,6 +145,14 @@ export function youtubeThumbnail(
   return `https://i.ytimg.com/vi/${videoId}/${file}.jpg`;
 }
 
+// YouTube generates hq1/hq2/hq3 stills at roughly 25%, 50% and 75% of a video.
+const PREVIEW_FRAME_FILES = ["hqdefault", "hq1", "hq2", "hq3"] as const;
+
+function previewFrameThumbnail(videoId: string, ratio: number) {
+  const index = ratio < 0.125 ? 0 : ratio < 0.375 ? 1 : ratio < 0.625 ? 2 : 3;
+  return `https://i.ytimg.com/vi/${videoId}/${PREVIEW_FRAME_FILES[index]}.jpg`;
+}
+
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
   const total = Math.floor(seconds);
@@ -246,6 +254,11 @@ export default function CustomYouTubePlayer({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const [hoverPreview, setHoverPreview] = useState<{
+    percent: number;
+    time: number;
+  } | null>(null);
+  const [previewImageError, setPreviewImageError] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(100);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -289,6 +302,14 @@ export default function CustomYouTubePlayer({
   }, [scrubTime, currentTime]);
 
   useEffect(() => clearScrubSeekTimer, []);
+
+  useEffect(() => {
+    setPreviewImageError(false);
+    PREVIEW_FRAME_FILES.forEach((file) => {
+      const image = new Image();
+      image.src = `https://i.ytimg.com/vi/${videoId}/${file}.jpg`;
+    });
+  }, [videoId]);
 
   const refreshQualities = useCallback(() => {
     const player = playerRef.current;
@@ -936,6 +957,7 @@ export default function CustomYouTubePlayer({
     event.currentTarget.setPointerCapture(event.pointerId);
     const target = timeFromPointer(event.clientX, rect);
     scrubbingRef.current = true;
+    setHoverPreview(null);
     resumeAfterScrubRef.current = playing;
     if (playing) {
       try {
@@ -950,11 +972,22 @@ export default function CustomYouTubePlayer({
   }
 
   function handleScrubPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (!scrubbingRef.current) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const target = timeFromPointer(event.clientX, rect);
+    if (!scrubbingRef.current) {
+      const total = durationRef.current;
+      if (total > 0 && rect.width > 0) {
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        setHoverPreview({ percent: ratio * 100, time: ratio * total });
+      }
+      return;
+    }
     setScrubTime(target);
     previewSeekTo(target);
+  }
+
+  function handleScrubPointerLeave() {
+    if (!scrubbingRef.current) setHoverPreview(null);
   }
 
   function handleScrubPointerUp(event: React.PointerEvent<HTMLDivElement>) {
@@ -1056,6 +1089,12 @@ export default function CustomYouTubePlayer({
   // Overlay the thumbnail only before the first frame plays or after the video ends,
   // so pausing mid-video keeps the paused frame visible.
   const showPoster = (!hasPlayed || ended) && !error && !showIntro;
+  const hoverPreviewImage =
+    hoverPreview !== null
+      ? previewImageError
+        ? youtubeThumbnail(videoId, "hq")
+        : previewFrameThumbnail(videoId, hoverPreview.percent / 100)
+      : null;
 
   return (
     <div
@@ -1225,6 +1264,7 @@ export default function CustomYouTubePlayer({
             aria-disabled={total <= 0}
             onPointerDown={handleScrubPointerDown}
             onPointerMove={handleScrubPointerMove}
+            onPointerLeave={handleScrubPointerLeave}
             onPointerUp={handleScrubPointerUp}
             onPointerCancel={handleScrubPointerCancel}
             onKeyDown={handleScrubKeyDown}
@@ -1246,6 +1286,29 @@ export default function CustomYouTubePlayer({
               }`}
               style={{ left: `${progressPercent}%` }}
             />
+            {hoverPreview && hoverPreviewImage && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-full z-30 mb-4 hidden -translate-x-1/2 sm:block"
+                style={{
+                  left: `clamp(84px, ${hoverPreview.percent}%, calc(100% - 84px))`,
+                }}
+              >
+                <div className="w-40 overflow-hidden rounded-lg border border-white/15 bg-black shadow-[0_14px_36px_rgba(0,0,0,0.65)]">
+                  <div className="relative aspect-video w-full">
+                    <img
+                      src={hoverPreviewImage}
+                      alt=""
+                      onError={() => setPreviewImageError(true)}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                      {formatTime(hoverPreview.time)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <span className="hidden w-14 shrink-0 text-center text-[11px] font-medium tabular-nums text-white/85 sm:block">
