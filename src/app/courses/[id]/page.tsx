@@ -194,6 +194,7 @@ function CourseDetail() {
               youtubeId: lesson.youtubeId ?? "",
               order: Number(lesson.order ?? 0),
               duration: lesson.duration ?? "",
+              description: lesson.description ?? "",
             };
           })
         );
@@ -568,10 +569,16 @@ function CourseDetail() {
                           {lessons.map((lesson) => (
                             <li
                               key={lesson.id}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
+                              className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
                             >
-                              <span className="min-w-0 truncate text-xs font-semibold">
-                                {lesson.order}. {lesson.title}
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold">
+                                  {lesson.order}. {lesson.title}
+                                </span>
+                                <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">
+                                  {lesson.description ||
+                                    "Description coming soon."}
+                                </span>
                               </span>
                               <span className="shrink-0 text-[11px] text-gray-400">
                                 {lesson.duration || ""}

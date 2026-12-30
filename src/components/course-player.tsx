@@ -11,6 +11,7 @@ export type PlayerLesson = {
   youtubeId: string;
   order: number;
   duration: string;
+  description: string;
 };
 
 type YouTubePlayer = {
@@ -96,6 +97,7 @@ export default function CoursePlayer({
     lessons.find((lesson) => lesson.id === resumeLessonId) ?? lessons[0];
 
   const [activeId, setActiveId] = useState(initialLesson?.id ?? "");
+  const activeLesson = lessons.find((lesson) => lesson.id === activeId);
   const [ready, setReady] = useState(false);
   const [playerError, setPlayerError] = useState("");
 
@@ -274,23 +276,44 @@ export default function CoursePlayer({
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div
-        className="relative aspect-video w-full overflow-hidden rounded-[22px] border border-emerald-300/25 bg-black shadow-[0_0_35px_#10b98126]"
-        aria-label={`${courseTitle} video player`}
-      >
+      <div className="flex flex-col gap-5">
         <div
-          ref={wrapperRef}
-          className="h-full w-full [&>div]:h-full [&>div]:w-full [&>iframe]:h-full [&>iframe]:w-full"
-        />
-        {!ready && !playerError && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-gray-400">
-            Loading video...
-          </div>
-        )}
-        {playerError && (
-          <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-red-300">
-            {playerError}
-          </div>
+          className="relative aspect-video w-full overflow-hidden rounded-[22px] border border-emerald-300/25 bg-black shadow-[0_0_35px_#10b98126]"
+          aria-label={`${courseTitle} video player`}
+        >
+          <div
+            ref={wrapperRef}
+            className="h-full w-full [&>div]:h-full [&>div]:w-full [&>iframe]:h-full [&>iframe]:w-full"
+          />
+          {!ready && !playerError && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-gray-400">
+              Loading video...
+            </div>
+          )}
+          {playerError && (
+            <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-red-300">
+              {playerError}
+            </div>
+          )}
+        </div>
+
+        {activeLesson && (
+          <section
+            aria-live="polite"
+            className="rounded-[22px] border border-white/10 bg-white/[0.04] p-5 backdrop-blur-xl"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-orange-300">
+              Lesson {activeLesson.order}
+              {activeLesson.duration ? ` • ${activeLesson.duration}` : ""}
+            </p>
+            <h2 className="mt-1 text-base font-bold text-white">
+              {activeLesson.title}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-300 whitespace-pre-line">
+              {activeLesson.description ||
+                "No description has been added for this lesson yet."}
+            </p>
+          </section>
         )}
       </div>
 
