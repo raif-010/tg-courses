@@ -54,14 +54,19 @@ service cloud.firestore {
 
       match /enrollments/{courseId} {
         allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-        allow write: if isAdmin();
+        allow create: if isSignedIn()
+          && request.auth.uid == userId
+          && request.resource.data.status == 'pending';
+        allow update, delete: if isAdmin();
       }
     }
 
     // ---------- Access requests: students create their own, admins review ----------
 
     match /accessRequests/{requestId} {
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending';
       allow read: if isAdmin()
         || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();

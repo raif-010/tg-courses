@@ -1,7 +1,6 @@
 "use client";
 
-
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
@@ -17,13 +16,38 @@ const navItems = [
   { href: "/admin/payments", label: "💳 Payments" },
 ];
 
+function AdminNav() {
+  const pathname = usePathname();
+
+  return (
+    <nav className="flex flex-col gap-1">
+      {navItems.map((item) => {
+        const active =
+          item.href === "/admin"
+            ? pathname === "/admin"
+            : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={`rounded-xl px-4 py-2.5 text-sm transition ${
+              active ? "glass-button-orange font-bold" : "glass-button"
+            }`}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export default function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [checking, setChecking] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -77,27 +101,20 @@ export default function AdminLayout({
 
         <div className="grid gap-6 md:grid-cols-[220px_1fr]">
           <aside className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-            <nav className="flex flex-col gap-1">
-              {navItems.map((item) => {
-                const active =
-                  item.href === "/admin"
-                    ? pathname === "/admin"
-                    : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`rounded-xl px-4 py-2.5 text-sm transition ${
-                      active
-                        ? "glass-button-orange font-bold"
-                        : "glass-button"
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
+            <Suspense
+              fallback={
+                <div className="flex flex-col gap-1">
+                  {navItems.map((item) => (
+                    <div
+                      key={item.href}
+                      className="h-10 animate-pulse rounded-xl bg-white/5"
+                    />
+                  ))}
+                </div>
+              }
+            >
+              <AdminNav />
+            </Suspense>
           </aside>
 
           <section>{children}</section>
