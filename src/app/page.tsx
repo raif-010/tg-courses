@@ -97,15 +97,6 @@ const fallbackCourses: Course[] = [
   },
 ];
 
-const fallbackCreators: Creator[] = [
-  { name: "ACS", initial: "A", color: "#e5f0ff" },
-  { name: "Udvash", initial: "U", color: "#f5c65b" },
-  { name: "Redwan's", initial: "R", color: "#dbeafe" },
-  { name: "Rifat", initial: "R", color: "#10a878" },
-  { name: "MTM", initial: "M", color: "#e9a900" },
-  { name: "Chinmoy's", initial: "C", color: "#dc263e" },
-];
-
 const fallbackBanners: Banner[] = [
   {
     title: "Engineering Physics",
@@ -174,7 +165,7 @@ export default function Home() {
   const [courses, setCourses] = useState<Course[]>(fallbackCourses);
   const [loadingCourses, setLoadingCourses] = useState(true);
 
-  const [creators, setCreators] = useState<Creator[]>(fallbackCreators);
+  const [creators, setCreators] = useState<Creator[]>([]);
 
   const [banners, setBanners] = useState<Banner[]>(fallbackBanners);
 
@@ -247,7 +238,7 @@ export default function Home() {
             logo: data.logo ?? "",
           };
         });
-        if (list.length > 0) setCreators(list);
+        setCreators(list);
       } catch (err) {
         console.error("Failed to load creators from Firestore:", err);
       }
@@ -541,40 +532,42 @@ export default function Home() {
         )}
 
         {/* CREATORS */}
-        <section>
-          <h2 className="mb-2 border-l-4 border-orange-500 pl-3 text-lg font-bold">
-            Creators
-          </h2>
+        {creators.length > 0 && (
+          <section>
+            <h2 className="mb-2 border-l-4 border-orange-500 pl-3 text-lg font-bold">
+              Creators
+            </h2>
 
-          <div className="grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6">
-            {creators.map((creator) => (
-              <button
-                key={creator.id ?? creator.name}
-                onClick={() => setSearch(creator.name)}
-                className="glass-button flex flex-col items-center gap-1 rounded-xl p-2"
-              >
-                {creator.logo ? (
-                  <img
-                    src={creator.logo}
-                    alt={creator.name}
-                    className="h-11 w-11 rounded-full border-2 border-white/30 bg-white/10 object-cover shadow-lg sm:h-12 sm:w-12"
-                  />
-                ) : (
-                  <span
-                    className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/30 text-xl font-black text-black shadow-lg sm:h-12 sm:w-12"
-                    style={{ backgroundColor: creator.color }}
-                  >
-                    {creator.initial}
+            <div className="grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6">
+              {creators.map((creator) => (
+                <button
+                  key={creator.id ?? creator.name}
+                  onClick={() => setSearch(creator.name)}
+                  className="glass-button flex flex-col items-center gap-1 rounded-xl p-2"
+                >
+                  {creator.logo ? (
+                    <img
+                      src={creator.logo}
+                      alt={creator.name}
+                      className="h-11 w-11 rounded-full border-2 border-white/30 bg-white/10 object-cover shadow-lg sm:h-12 sm:w-12"
+                    />
+                  ) : (
+                    <span
+                      className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/30 text-xl font-black text-black shadow-lg sm:h-12 sm:w-12"
+                      style={{ backgroundColor: creator.color }}
+                    >
+                      {creator.initial}
+                    </span>
+                  )}
+
+                  <span className="text-xs font-medium">
+                    {creator.name}
                   </span>
-                )}
-
-                <span className="text-xs font-medium">
-                  {creator.name}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* CATEGORIES */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
