@@ -9,8 +9,10 @@ import {
   updateDoc,
   deleteDoc,
   doc,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { getSampleCoursesToAdd } from "@/lib/sample-courses";
 import {
   normalizeSyllabus,
   parseSyllabus,
@@ -60,6 +62,10 @@ export default function AdminCoursesPage() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [seeding, setSeeding] = useState(false);
+  const [seedMessage, setSeedMessage] = useState("");
+  const [seedError, setSeedError] = useState("");
 
   async function loadData() {
     setLoading(true);
@@ -194,6 +200,48 @@ export default function AdminCoursesPage() {
     setError("");
   }
 
+  const sampleCreatorPool = creators.map((c) => ({
+    name: c.name,
+    initial: c.initial,
+  }));
+  const sampleCoursesToAdd = getSampleCoursesToAdd(
+    courses.map((course) => course.title),
+    sampleCreatorPool
+  );
+
+  async function handleAddSampleCourses() {
+    if (seeding || sampleCoursesToAdd.length === 0) return;
+
+    const count = sampleCoursesToAdd.length;
+    const ok = window.confirm(
+      `Add ${count} sample ${count === 1 ? "course" : "courses"} to Firestore?`
+    );
+    if (!ok) return;
+
+    setSeeding(true);
+    setSeedMessage("");
+    setSeedError("");
+
+    try {
+      const batch = writeBatch(db);
+      for (const sample of sampleCoursesToAdd) {
+        batch.set(doc(collection(db, "courses")), sample);
+      }
+      await batch.commit();
+      setSeedMessage(
+        `Added ${count} sample ${count === 1 ? "course" : "courses"}.`
+      );
+      await loadData();
+    } catch (err) {
+      console.error(err);
+      setSeedError(
+        "Failed to add sample courses. Check that at least one creator exists."
+      );
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   async function handleDelete(id: string, courseTitle: string) {
     const ok = window.confirm(`Delete course "${courseTitle}"?`);
     if (!ok) return;
@@ -213,6 +261,61 @@ export default function AdminCoursesPage() {
       <p className="text-sm text-gray-400 mb-6">
         Add, edit, or remove courses.
       </p>
+
+      {/* SAMPLE COURSES */}
+      <section className="mb-6 rounded-2xl border border-emerald-300/20 bg-emerald-500/[0.06] p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <h2 className="text-lg font-semibold">Sample course library</h2>
+            <p className="mt-1 text-sm text-gray-400">
+              Ready-made demo courses across HSC, SSC and Admission batches,
+              with subjects, syllabi and mixed access types.
+            </p>
+            <p className="mt-2 text-xs text-gray-400" aria-live="polite">
+              {creators.length === 0
+                ? "Add at least one creator first so samples can be assigned to a creator."
+                : sampleCoursesToAdd.length === 0
+                ? "All sample courses have already been added."
+                : `${sampleCoursesToAdd.length} sample ${
+                    sampleCoursesToAdd.length === 1 ? "course is" : "courses are"
+                  } not in your catalog yet. Creators are assigned round-robin from your creator list.`}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleAddSampleCourses}
+            disabled={
+              loading ||
+              seeding ||
+              creators.length === 0 ||
+              sampleCoursesToAdd.length === 0
+            }
+            className="glass-button rounded-full px-5 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+          >
+            {seeding
+              ? "Adding sample courses..."
+              : creators.length === 0
+              ? "Add a creator first"
+              : sampleCoursesToAdd.length === 0
+              ? "All samples added"
+              : `Add ${sampleCoursesToAdd.length} sample ${
+                  sampleCoursesToAdd.length === 1 ? "course" : "courses"
+                }`}
+          </button>
+        </div>
+
+        {seedMessage && (
+          <p role="status" className="mt-3 text-sm text-emerald-300">
+            {seedMessage}
+          </p>
+        )}
+        {seedError && (
+          <p role="alert" className="mt-3 text-sm text-red-300">
+            {seedError}
+          </p>
+        )}
+      </section>
 
       {/* FORM */}
       <form
