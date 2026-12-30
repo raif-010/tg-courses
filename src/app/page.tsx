@@ -50,101 +50,6 @@ type ProgressItem = {
   updatedAt?: any;
 };
 
-const fallbackCourses: Course[] = [
-  {
-    id: "engineering-mathematics",
-    title: "Engineering Mathematics",
-    creator: "Redwan's",
-    initial: "R",
-    duration: "12h 30m",
-    category: "HSC",
-    subject: "Mathematics",
-    access: "paid",
-    image: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700",
-  },
-  {
-    id: "physics",
-    title: "Physics",
-    creator: "ACS",
-    initial: "A",
-    duration: "10h 45m",
-    category: "HSC",
-    subject: "Physics",
-    access: "free",
-    image: "https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=700",
-  },
-  {
-    id: "chemistry",
-    title: "Chemistry",
-    creator: "Udvash",
-    initial: "U",
-    duration: "11h 20m",
-    category: "HSC",
-    subject: "Chemistry",
-    access: "approval",
-    image: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=700",
-  },
-  {
-    id: "biology",
-    title: "Biology",
-    creator: "Rifat",
-    initial: "R",
-    duration: "9h 50m",
-    category: "HSC",
-    subject: "Biology",
-    access: "paid",
-    image: "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?w=700",
-  },
-];
-
-const fallbackBanners: Banner[] = [
-  {
-    title: "Engineering Physics",
-    highlight: "Batch",
-    subtitle: "Chinmoy's Physics Solutions",
-    details: "Multi-Platform Special • 10 chapters • 29h 3m",
-    tag: "HSC '26 • ENGINEERING",
-    course: "physics",
-    image: "https://images.unsplash.com/photo-1581092921461-eab62e97a780?w=1200",
-  },
-  {
-    title: "Advanced",
-    highlight: "Mathematics",
-    subtitle: "Redwan's Mathematics",
-    details: "Complete Course • 12 chapters • 12h 30m",
-    tag: "HSC '26 • MATHEMATICS",
-    course: "engineering-mathematics",
-    image: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=1200",
-  },
-  {
-    title: "Complete",
-    highlight: "Chemistry",
-    subtitle: "Udvash Academic Program",
-    details: "Concept Classes • Practice • Revision",
-    tag: "HSC '26 • SCIENCE",
-    course: "chemistry",
-    image: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200",
-  },
-  {
-    title: "Biology",
-    highlight: "Masterclass",
-    subtitle: "Rifat's Biology Solutions",
-    details: "Complete Course • Notes • Practice",
-    tag: "HSC '26 • BIOLOGY",
-    course: "biology",
-    image: "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?w=1200",
-  },
-  {
-    title: "Science",
-    highlight: "Excellence",
-    subtitle: "TG Courses Special Batch",
-    details: "Structured Learning • Expert Creators",
-    tag: "HSC '26 • SPECIAL",
-    course: "physics",
-    image: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200",
-  },
-];
-
 function formatTime(sec?: number) {
   const s0 = Math.max(0, Math.floor(sec || 0));
   const s = s0 % 60;
@@ -162,12 +67,14 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
 
-  const [courses, setCourses] = useState<Course[]>(fallbackCourses);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
 
   const [creators, setCreators] = useState<Creator[]>([]);
+  const [loadingCreators, setLoadingCreators] = useState(true);
 
-  const [banners, setBanners] = useState<Banner[]>(fallbackBanners);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [loadingBanners, setLoadingBanners] = useState(true);
 
   // Logged-in user state
   const [user, setUser] = useState<{ uid: string } | null>(null);
@@ -217,7 +124,7 @@ export default function Home() {
           const data = docSnap.data() as Omit<Course, "id">;
           return { id: docSnap.id, ...data };
         });
-        if (list.length > 0) setCourses(list);
+        setCourses(list);
       } catch (err) {
         console.error("Failed to load courses from Firestore:", err);
       } finally {
@@ -241,6 +148,8 @@ export default function Home() {
         setCreators(list);
       } catch (err) {
         console.error("Failed to load creators from Firestore:", err);
+      } finally {
+        setLoadingCreators(false);
       }
     }
 
@@ -260,9 +169,11 @@ export default function Home() {
             image: data.image ?? "",
           };
         });
-        if (list.length > 0) setBanners(list);
+        setBanners(list);
       } catch (err) {
         console.error("Failed to load banners from Firestore:", err);
+      } finally {
+        setLoadingBanners(false);
       }
     }
 
@@ -271,8 +182,9 @@ export default function Home() {
     loadBanners();
   }, []);
 
-  const activeSlides = banners.length > 0 ? banners : fallbackBanners;
-  const current = activeSlides[slide % activeSlides.length];
+  const activeSlides = banners;
+  const current =
+    banners.length > 0 ? banners[slide % banners.length] : null;
 
   const filteredCourses = courses.filter((course) => {
     const matchesCategory =
@@ -378,6 +290,12 @@ export default function Home() {
 
       <div className="mx-auto max-w-[1500px] space-y-3 px-4 pb-16 pt-4 sm:px-8">
         {/* FEATURED COURSE SLIDER */}
+        {loadingBanners ? (
+          <div
+            aria-hidden
+            className="min-h-[270px] animate-pulse rounded-[24px] border border-emerald-300/20 bg-emerald-900/20 sm:min-h-[310px]"
+          />
+        ) : current ? (
         <section className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
           <div
             className="absolute inset-0 bg-cover bg-center opacity-35 transition-all duration-500"
@@ -463,6 +381,7 @@ export default function Home() {
             ))}
           </div>
         </section>
+        ) : null}
 
         {/* CONTINUE WATCHING — directly under the banner */}
         {user && progressList.length > 0 && (
@@ -532,7 +451,12 @@ export default function Home() {
         )}
 
         {/* CREATORS */}
-        {creators.length > 0 && (
+        {loadingCreators ? (
+          <div aria-hidden className="space-y-2">
+            <div className="h-6 w-28 animate-pulse rounded bg-white/10" />
+            <div className="h-[90px] animate-pulse rounded-[20px] border border-emerald-200/10 bg-emerald-900/15" />
+          </div>
+        ) : creators.length > 0 ? (
           <section>
             <h2 className="mb-2 border-l-4 border-orange-500 pl-3 text-lg font-bold">
               Creators
@@ -567,7 +491,7 @@ export default function Home() {
               ))}
             </div>
           </section>
-        )}
+        ) : null}
 
         {/* CATEGORIES */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -632,7 +556,17 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {filteredCourses.map((course) => {
+            {loadingCourses &&
+              [0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  aria-hidden
+                  className="h-64 animate-pulse rounded-[19px] border border-white/10 bg-white/[0.04]"
+                />
+              ))}
+
+            {!loadingCourses &&
+              filteredCourses.map((course) => {
               const creatorLogo = getCreatorLogo(course.creator);
 
               return (
@@ -723,12 +657,6 @@ export default function Home() {
               );
             })}
           </div>
-
-          {loadingCourses && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 py-6 text-center text-xs text-gray-400">
-              Loading courses...
-            </div>
-          )}
 
           {!loadingCourses && filteredCourses.length === 0 && (
             <div className="rounded-2xl border border-white/10 bg-white/5 py-12 text-center text-gray-400 backdrop-blur-xl">
