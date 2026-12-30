@@ -136,6 +136,7 @@ export default function CoursePlayer({
           courseImage,
           lessonId: lesson.id,
           lessonTitle: lesson.title,
+          lessonOrder: lesson.order,
           currentTime,
           duration,
           updatedAt: serverTimestamp(),

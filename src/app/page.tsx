@@ -2,10 +2,18 @@
 
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { useEffect, useState } from "react";
-import { collection, getDocs } from "firebase/firestore";
+import { useEffect, useMemo, useState } from "react";
+import {
+  collection,
+  getCountFromServer,
+  getDocs,
+  orderBy,
+  query,
+} from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import Link from "next/link";
+import ContinueWatching from "@/components/continue-watching";
+import FullCourses from "@/components/full-courses";
 
 type Course = {
   id: string;
@@ -15,9 +23,15 @@ type Course = {
   duration: string;
   category: string;
   subject: string;
+  batch: string;
   access: "free" | "paid" | "approval";
   image: string;
+  isUpdated: boolean;
+  chapters: number;
 };
+
+const FALLBACK_COURSE_IMAGE =
+  "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700";
 
 type Creator = {
   id?: string;
@@ -45,21 +59,11 @@ type ProgressItem = {
   courseImage?: string;
   lessonId?: string;
   lessonTitle?: string;
+  lessonOrder?: number;
   currentTime?: number;
   duration?: number;
   updatedAt?: any;
 };
-
-function formatTime(sec?: number) {
-  const s0 = Math.max(0, Math.floor(sec || 0));
-  const s = s0 % 60;
-  const m = Math.floor((s0 / 60) % 60);
-  const h = Math.floor(s0 / 3600);
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 export default function Home() {
   const [slide, setSlide] = useState(0);
@@ -81,6 +85,7 @@ export default function Home() {
   const [progressList, setProgressList] = useState<ProgressItem[]>([]);
 
   useEffect(() => {
+    let cancelled = false;
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u ? { uid: u.uid } : null);
       if (!u) {
@@ -98,6 +103,8 @@ export default function Home() {
             courseImage: data.courseImage ?? "",
             lessonId: data.lessonId ?? "",
             lessonTitle: data.lessonTitle ?? "",
+            lessonOrder:
+              Number(data.lessonOrder) > 0 ? Number(data.lessonOrder) : undefined,
             currentTime: Number(data.currentTime ?? 0),
             duration: Number(data.duration ?? 0),
             updatedAt: data.updatedAt,
@@ -108,22 +115,89 @@ export default function Home() {
           const bt = b.updatedAt?.toMillis?.() ?? 0;
           return bt - at;
         });
-        setProgressList(list);
+
+        // Older progress docs did not store the lesson order, so resolve it
+        // from the course lessons for the cards shown in Continue watching.
+        const recent = await Promise.all(
+          list.slice(0, 8).map(async (item) => {
+            if (item.lessonOrder || !item.lessonId) return item;
+            try {
+              const lessonsSnap = await getDocs(
+                query(
+                  collection(db, "courses", item.courseId, "lessons"),
+                  orderBy("order", "asc")
+                )
+              );
+              const index = lessonsSnap.docs.findIndex(
+                (lessonDoc) => lessonDoc.id === item.lessonId
+              );
+              if (index === -1) return item;
+              const order = Number(lessonsSnap.docs[index].data().order);
+              return {
+                ...item,
+                lessonOrder: order > 0 ? order : index + 1,
+              };
+            } catch {
+              return item;
+            }
+          })
+        );
+        if (cancelled) return;
+        setProgressList(recent);
       } catch (err) {
         console.error("Failed to load continue watching:", err);
       }
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
     async function loadCourses() {
       try {
         const snap = await getDocs(collection(db, "courses"));
-        const list: Course[] = snap.docs.map((docSnap) => {
-          const data = docSnap.data() as Omit<Course, "id">;
-          return { id: docSnap.id, ...data };
+        const baseList: Course[] = snap.docs.map((docSnap) => {
+          const data = docSnap.data();
+          const category = data.category ?? "HSC";
+          const batch =
+            (typeof data.batch === "string" && data.batch.trim()) || category;
+          const syllabusCount = Array.isArray(data.syllabus)
+            ? data.syllabus.length
+            : 0;
+          return {
+            id: docSnap.id,
+            title: data.title ?? "Untitled course",
+            creator: data.creator ?? "",
+            initial: data.initial ?? "",
+            duration: data.duration ?? "",
+            category,
+            subject: data.subject ?? "",
+            batch,
+            access: (data.access ?? "free") as Course["access"],
+            image: data.image || FALLBACK_COURSE_IMAGE,
+            isUpdated: data.isUpdated === true,
+            chapters: syllabusCount,
+          };
         });
+
+        const list = await Promise.all(
+          baseList.map(async (course) => {
+            try {
+              const countSnap = await getCountFromServer(
+                collection(db, "courses", course.id, "lessons")
+              );
+              const lessonCount = countSnap.data().count;
+              return {
+                ...course,
+                chapters: lessonCount > 0 ? lessonCount : course.chapters,
+              };
+            } catch {
+              return course;
+            }
+          })
+        );
         setCourses(list);
       } catch (err) {
         console.error("Failed to load courses from Firestore:", err);
@@ -199,6 +273,28 @@ export default function Home() {
     return matchesCategory && matchesSearch && matchesFree;
   });
 
+  const progressByCourse = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of progressList) {
+      if (item.duration && item.duration > 0) {
+        map[item.courseId] = Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(((item.currentTime || 0) / item.duration) * 100)
+          )
+        );
+      }
+    }
+    return map;
+  }, [progressList]);
+
+  const shelfTitle = freeOnly
+    ? "Free courses"
+    : category !== "All"
+    ? `${category} courses`
+    : "Full courses";
+
   function nextSlide() {
     setSlide((old) => (old + 1) % activeSlides.length);
   }
@@ -207,13 +303,6 @@ export default function Home() {
     setSlide(
       (old) => (old - 1 + activeSlides.length) % activeSlides.length
     );
-  }
-
-  function getCreatorLogo(creatorName: string) {
-    const found = creators.find(
-      (c) => c.name.toLowerCase() === creatorName.toLowerCase()
-    );
-    return found?.logo || "";
   }
 
   return (
@@ -385,69 +474,7 @@ export default function Home() {
 
         {/* CONTINUE WATCHING — directly under the banner */}
         {user && progressList.length > 0 && (
-          <section>
-            <h2 className="mb-2 border-l-4 border-orange-500 pl-3 text-lg font-bold">
-              Continue Watching
-            </h2>
-
-            <div className="flex gap-4 overflow-x-auto pb-2">
-              {progressList.map((p) => {
-                const pct =
-                  p.duration && p.duration > 0
-                    ? Math.min(
-                        100,
-                        Math.round(((p.currentTime || 0) / p.duration) * 100)
-                      )
-                    : 0;
-                return (
-                  <Link
-                    key={p.courseId}
-                    href={`/courses/${p.courseId}`}
-                    className="group relative w-72 shrink-0 overflow-hidden rounded-[18px] border border-white/15 bg-gradient-to-b from-emerald-900/30 to-black/70 shadow-lg backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-orange-400/70"
-                  >
-                    <div
-                      className="relative h-36 bg-cover bg-center"
-                      style={{
-                        backgroundImage: `url("${
-                          p.courseImage ||
-                          "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=700"
-                        }")`,
-                      }}
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-
-                      <span className="absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-sm text-white backdrop-blur-md transition group-hover:scale-110">
-                        ▶
-                      </span>
-
-                      <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">
-                        {formatTime(p.currentTime)}
-                      </span>
-                    </div>
-
-                    <div className="h-1 w-full bg-white/10">
-                      <div
-                        className="h-full bg-orange-500 shadow-[0_0_8px_#f97316]"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-
-                    <div className="p-3">
-                      <p className="truncate text-sm font-bold">
-                        {p.courseTitle}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-orange-300">
-                        ▶ {p.lessonTitle || "Resume lesson"}
-                      </p>
-                      <p className="mt-0.5 text-[10px] text-gray-400">
-                        Continue watching • {pct}% done
-                      </p>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
+          <ContinueWatching items={progressList} courses={courses} />
         )}
 
         {/* CREATORS */}
@@ -523,147 +550,23 @@ export default function Home() {
         </section>
 
         {/* COURSE LIST */}
-        <section id="courses" className="scroll-mt-24">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold">
-                {freeOnly ? "Free Courses" : "Explore Courses"}
-              </h2>
-
-              <p className="mt-1 text-xs text-gray-400">
-                Find your next learning experience.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => {
-                  setCategory("All");
-                  setFreeOnly(false);
-                }}
-                className="glass-button rounded-full px-3 py-2 text-xs"
-              >
-                All Courses
-              </button>
-
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search courses..."
-                className="rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs text-white shadow-inner backdrop-blur-xl outline-none transition placeholder:text-gray-400 focus:border-orange-400 focus:shadow-[0_0_12px_#f9731644] sm:w-52"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {loadingCourses &&
-              [0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  aria-hidden
-                  className="h-64 animate-pulse rounded-[19px] border border-white/10 bg-white/[0.04]"
-                />
-              ))}
-
-            {!loadingCourses &&
-              filteredCourses.map((course) => {
-              const creatorLogo = getCreatorLogo(course.creator);
-
-              return (
-                <article
-                  key={course.id}
-                  className="group overflow-hidden rounded-[19px] border border-white/20 bg-gradient-to-b from-emerald-900/30 to-black/70 shadow-lg backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-orange-400/70 hover:shadow-[0_0_20px_#f9731622]"
-                >
-                  <div
-                    className="relative h-40 bg-cover bg-center"
-                    style={{
-                      backgroundImage: `url("${course.image}")`,
-                    }}
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
-
-                    <span className="absolute right-2 top-2 rounded-full border border-emerald-300/40 bg-emerald-600/80 px-3 py-1 text-[10px] font-bold backdrop-blur-lg">
-                      {course.category || "Course"}
-                    </span>
-
-                    <span className="absolute bottom-2 left-3 rounded-full border border-white/20 bg-black/40 px-2 py-1 text-[10px] backdrop-blur-xl">
-                      {course.subject}
-                    </span>
-                  </div>
-
-                  <div className="p-3">
-                    <h3 className="truncate text-sm font-bold">
-                      {course.title}
-                    </h3>
-
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        {creatorLogo ? (
-                          <img
-                            src={creatorLogo}
-                            alt={course.creator}
-                            className="h-7 w-7 shrink-0 rounded-full border border-white/20 bg-white/10 object-cover"
-                          />
-                        ) : (
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 bg-emerald-600 text-xs font-bold">
-                            {course.initial}
-                          </span>
-                        )}
-
-                        <div className="min-w-0">
-                          <p className="truncate text-[11px] font-medium">
-                            {course.creator}
-                          </p>
-
-                          <p className="text-[10px] text-gray-400">
-                            {course.duration}
-                          </p>
-                        </div>
-                      </div>
-
-                      <Link
-                        href={
-                          user
-                            ? `/courses/${course.id}`
-                            : `/login?course=${course.id}`
-                        }
-                        className="glass-button-orange shrink-0 rounded-full px-3 py-2 text-[10px] font-bold"
-                      >
-                        View Course ›
-                      </Link>
-                    </div>
-
-                    <div className="mt-3 border-t border-white/10 pt-2 text-[10px]">
-                      {course.access === "free" && (
-                        <span className="text-emerald-400">
-                          ● Free access
-                        </span>
-                      )}
-
-                      {course.access === "approval" && (
-                        <span className="text-yellow-400">
-                          ● Approval required
-                        </span>
-                      )}
-
-                      {course.access === "paid" && (
-                        <span className="text-orange-400">
-                          ● Paid course
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {!loadingCourses && filteredCourses.length === 0 && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 py-12 text-center text-gray-400 backdrop-blur-xl">
-              No courses found.
-            </div>
-          )}
-        </section>
+        <FullCourses
+          title={shelfTitle}
+          courses={filteredCourses}
+          loading={loadingCourses}
+          signedIn={!!user}
+          freeOnly={freeOnly}
+          search={search}
+          onSearchChange={setSearch}
+          onExitFreeOnly={() => setFreeOnly(false)}
+          showClearFilters={category !== "All" || freeOnly}
+          onClearFilters={() => {
+            setCategory("All");
+            setFreeOnly(false);
+            setSearch("");
+          }}
+          progressByCourse={progressByCourse}
+        />
 
         {/* FOOTER */}
         <footer className="border-t border-white/10 py-7 text-center text-xs text-gray-500">

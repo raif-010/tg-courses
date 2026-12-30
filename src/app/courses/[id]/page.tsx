@@ -28,6 +28,7 @@ type Course = {
   duration: string;
   category: string;
   subject: string;
+  batch: string;
   access: "free" | "paid" | "approval";
   image: string;
   syllabus: string[];
@@ -175,6 +176,10 @@ function CourseDetail() {
           duration: data.duration ?? "",
           category: data.category ?? "",
           subject: data.subject ?? "",
+          batch:
+            (typeof data.batch === "string" && data.batch.trim()) ||
+            data.category ||
+            "",
           access: (data.access ?? "free") as Course["access"],
           image: data.image || FALLBACK_IMAGE,
           syllabus: normalizeSyllabus(data.syllabus),
@@ -395,7 +400,7 @@ function CourseDetail() {
               <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 px-6 py-6 sm:px-9 sm:py-7">
                 <div className="max-w-2xl">
                   <span className="inline-block rounded-full border border-white/25 bg-black/35 px-3 py-1 text-[11px] font-semibold backdrop-blur-xl">
-                    {course.category}
+                    {course.batch || course.category}
                     {course.subject ? ` • ${course.subject}` : ""}
                   </span>
 

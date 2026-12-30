@@ -33,8 +33,10 @@ type Course = {
   duration: string;
   category: string;
   subject: string;
+  batch: string;
   access: "free" | "paid" | "approval";
   image: string;
+  isUpdated: boolean;
   syllabus: string[];
 };
 
@@ -50,6 +52,8 @@ export default function AdminCoursesPage() {
   const [duration, setDuration] = useState("");
   const [category, setCategory] = useState("HSC");
   const [subject, setSubject] = useState("");
+  const [batch, setBatch] = useState("");
+  const [isUpdated, setIsUpdated] = useState(false);
   const [access, setAccess] = useState<"free" | "paid" | "approval">("free");
   const [image, setImage] = useState("");
   const [syllabus, setSyllabus] = useState("");
@@ -75,8 +79,10 @@ export default function AdminCoursesPage() {
           duration: data.duration ?? "",
           category: data.category ?? "HSC",
           subject: data.subject ?? "",
+          batch: data.batch ?? "",
           access: data.access ?? "free",
           image: data.image ?? "",
+          isUpdated: data.isUpdated === true,
           syllabus: normalizeSyllabus(data.syllabus),
         };
       });
@@ -116,6 +122,8 @@ export default function AdminCoursesPage() {
     setDuration("");
     setCategory("HSC");
     setSubject("");
+    setBatch("");
+    setIsUpdated(false);
     setAccess("free");
     setImage("");
     setSyllabus("");
@@ -146,6 +154,8 @@ export default function AdminCoursesPage() {
         duration: duration.trim() || "0h 0m",
         category,
         subject: subject.trim() || "General",
+        batch: batch.trim() || category,
+        isUpdated,
         access,
         image:
           image.trim() ||
@@ -176,6 +186,8 @@ export default function AdminCoursesPage() {
     setDuration(course.duration);
     setCategory(course.category);
     setSubject(course.subject);
+    setBatch(course.batch);
+    setIsUpdated(course.isUpdated);
     setAccess(course.access);
     setImage(course.image);
     setSyllabus(course.syllabus.join("\n"));
@@ -274,6 +286,31 @@ export default function AdminCoursesPage() {
           </div>
 
           <div>
+            <label
+              htmlFor="course-batch"
+              className="block text-xs text-gray-400 mb-1"
+            >
+              Class / Batch
+            </label>
+            <input
+              id="course-batch"
+              value={batch}
+              onChange={(e) => setBatch(e.target.value)}
+              list="course-batch-options"
+              placeholder="e.g. HSC 28 (defaults to category)"
+              className="w-full rounded-xl bg-black/30 border border-white/15 px-4 py-2.5 text-sm outline-none focus:border-orange-400"
+            />
+            <datalist id="course-batch-options">
+              <option value="HSC 26" />
+              <option value="HSC 27" />
+              <option value="HSC 28" />
+              <option value="SSC 27" />
+              <option value="SSC 28" />
+              <option value="Admission" />
+            </datalist>
+          </div>
+
+          <div>
             <label className="block text-xs text-gray-400 mb-1">Access type</label>
             <select
               value={access}
@@ -286,6 +323,19 @@ export default function AdminCoursesPage() {
               <option value="approval" className="bg-[#0a1512]">Approval required</option>
               <option value="paid" className="bg-[#0a1512]">Paid</option>
             </select>
+          </div>
+
+          <div>
+            <span className="block text-xs text-gray-400 mb-1">Card badge</span>
+            <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={isUpdated}
+                onChange={(e) => setIsUpdated(e.target.checked)}
+                className="h-4 w-4 accent-orange-500"
+              />
+              Show &quot;Updated&quot; badge
+            </label>
           </div>
 
           <div className="sm:col-span-2">
@@ -391,7 +441,7 @@ export default function AdminCoursesPage() {
                     </p>
                   </div>
                   <span className="shrink-0 rounded-full border border-white/15 bg-black/40 px-2 py-0.5 text-[10px]">
-                    {course.category}
+                    {course.batch || course.category}
                   </span>
                 </div>
 
