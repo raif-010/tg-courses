@@ -2,7 +2,7 @@
 
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import Link from "next/link";
@@ -185,8 +185,64 @@ export default function Home() {
     loadBanners();
   }, []);
 
-  const currentIndex = banners.length > 0 ? slide % banners.length : 0;
-  const current = banners[currentIndex] ?? null;
+  // The banners and creators collections may be restricted to signed-in admins.
+  // Courses are always public, so build the featured slider and creator row
+  // from them when those reads are denied for logged-out visitors.
+  const featuredBanners = useMemo<Banner[]>(() => {
+    if (banners.length > 0) return banners;
+    if (bannersStatus !== "error") return [];
+    return courses.slice(0, 5).map((course) => ({
+      id: course.id,
+      title: course.title,
+      highlight: "",
+      subtitle: course.creator,
+      details: [course.subject, course.duration].filter(Boolean).join(" • "),
+      tag: [course.category, course.access.toUpperCase()]
+        .filter(Boolean)
+        .join(" • "),
+      course: course.id,
+      image: course.image,
+    }));
+  }, [banners, bannersStatus, courses]);
+
+  const featuredStatus: LoadStatus =
+    bannersStatus === "loading" ||
+    (bannersStatus === "error" && coursesStatus === "loading")
+      ? "loading"
+      : bannersStatus === "error" && featuredBanners.length === 0
+        ? "error"
+        : "ready";
+
+  const displayedCreators = useMemo<Creator[]>(() => {
+    if (creators.length > 0) return creators;
+    if (creatorsStatus !== "error") return [];
+    const byName = new Map<string, Creator>();
+    for (const course of courses) {
+      const name = course.creator.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (byName.has(key)) continue;
+      byName.set(key, {
+        id: key,
+        name,
+        initial: (course.initial || name.charAt(0)).toUpperCase(),
+        color: "#10a878",
+      });
+    }
+    return Array.from(byName.values());
+  }, [creators, creatorsStatus, courses]);
+
+  const creatorsViewStatus: LoadStatus =
+    creatorsStatus === "loading" ||
+    (creatorsStatus === "error" && coursesStatus === "loading")
+      ? "loading"
+      : creatorsStatus === "error" && displayedCreators.length === 0
+        ? "error"
+        : "ready";
+
+  const currentIndex =
+    featuredBanners.length > 0 ? slide % featuredBanners.length : 0;
+  const current = featuredBanners[currentIndex] ?? null;
 
   const filteredCourses = courses.filter((course) => {
     const matchesCategory =
@@ -202,13 +258,13 @@ export default function Home() {
   });
 
   function nextSlide() {
-    if (banners.length === 0) return;
-    setSlide((old) => (old + 1) % banners.length);
+    if (featuredBanners.length === 0) return;
+    setSlide((old) => (old + 1) % featuredBanners.length);
   }
 
   function previousSlide() {
-    if (banners.length === 0) return;
-    setSlide((old) => (old - 1 + banners.length) % banners.length);
+    if (featuredBanners.length === 0) return;
+    setSlide((old) => (old - 1 + featuredBanners.length) % featuredBanners.length);
   }
 
   function getCreatorLogo(creatorName: string) {
@@ -292,7 +348,7 @@ export default function Home() {
 
       <div className="mx-auto max-w-[1500px] space-y-3 px-4 pb-16 pt-4 sm:px-8">
         {/* FEATURED COURSE SLIDER */}
-        {bannersStatus === "loading" ? (
+        {featuredStatus === "loading" ? (
           <section
             aria-busy="true"
             className="relative min-h-[270px] overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] shadow-[0_0_25px_#10b98122] sm:min-h-[310px]"
@@ -385,7 +441,7 @@ export default function Home() {
             </button>
 
             <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-2">
-              {banners.map((item, index) => (
+              {featuredBanners.map((item, index) => (
                 <button
                   key={item.id ?? item.title}
                   onClick={() => setSlide(index)}
@@ -403,7 +459,7 @@ export default function Home() {
         ) : (
           <section className="relative flex min-h-[270px] items-center justify-center overflow-hidden rounded-[24px] border border-emerald-300/40 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32] px-7 py-8 text-center shadow-[0_0_25px_#10b98122] sm:min-h-[310px]">
             <p className="text-sm text-emerald-100">
-              {bannersStatus === "error"
+              {featuredStatus === "error"
                 ? "Couldn't load featured courses. Please refresh to try again."
                 : "No featured courses yet. Check back soon."}
             </p>
@@ -483,7 +539,7 @@ export default function Home() {
             Creators
           </h2>
 
-          {creatorsStatus === "loading" ? (
+          {creatorsViewStatus === "loading" ? (
             <div
               aria-busy="true"
               className="relative grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6"
@@ -502,9 +558,9 @@ export default function Home() {
                 Loading creators…
               </span>
             </div>
-          ) : creators.length > 0 ? (
+          ) : displayedCreators.length > 0 ? (
             <div className="grid grid-cols-3 gap-3 rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-4 backdrop-blur-xl sm:grid-cols-6">
-              {creators.map((creator) => (
+              {displayedCreators.map((creator) => (
                 <button
                   key={creator.id ?? creator.name}
                   onClick={() => setSearch(creator.name)}
@@ -533,7 +589,7 @@ export default function Home() {
             </div>
           ) : (
             <div className="rounded-[20px] border border-emerald-200/30 bg-gradient-to-r from-emerald-900/30 to-emerald-700/10 px-3 py-6 text-center text-xs text-gray-400 backdrop-blur-xl">
-              {creatorsStatus === "error"
+              {creatorsViewStatus === "error"
                 ? "Couldn't load creators. Please refresh to try again."
                 : "No creators added yet."}
             </div>
