@@ -15,7 +15,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import CoursePlayer, { type PlayerLesson } from "@/components/course-player";
+import CourseWatch, { type PlayerLesson } from "@/components/course-watch";
 import CourseSyllabus from "@/components/course-syllabus";
 import CourseAdminPanel from "@/components/course-admin-panel";
 import { normalizeSyllabus } from "@/lib/syllabus";
@@ -305,6 +305,14 @@ function CourseDetail() {
     ...(isAdmin ? [{ id: "admin" as const, label: "Admin" }] : []),
   ];
 
+  // Watchers get the dedicated watch layout; the tab panel then only holds syllabus/admin.
+  const showWatch = canWatch && lessons.length > 0;
+  const visibleTabs = showWatch
+    ? tabs.filter((tab) => tab.id !== "lessons")
+    : tabs;
+  const currentTab =
+    visibleTabs.find((tab) => tab.id === activeTab)?.id ?? visibleTabs[0]?.id;
+
   function handleSyllabusSaved(syllabus: string[]) {
     setCourse((previous) =>
       previous ? { ...previous, syllabus } : previous
@@ -312,24 +320,24 @@ function CourseDetail() {
   }
 
   function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-    const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
+    const currentIndex = visibleTabs.findIndex((tab) => tab.id === currentTab);
     if (currentIndex === -1) return;
 
     let nextIndex = currentIndex;
     if (event.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % tabs.length;
+      nextIndex = (currentIndex + 1) % visibleTabs.length;
     } else if (event.key === "ArrowLeft") {
-      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
-      nextIndex = tabs.length - 1;
+      nextIndex = visibleTabs.length - 1;
     } else {
       return;
     }
 
     event.preventDefault();
-    const nextTab = tabs[nextIndex];
+    const nextTab = visibleTabs[nextIndex];
     setActiveTab(nextTab.id);
     document.getElementById(`course-tab-${nextTab.id}`)?.focus();
   }
@@ -342,9 +350,9 @@ function CourseDetail() {
     <main className="min-h-screen bg-[#020a08] text-white">
       <header className="sticky top-0 z-50 border-b border-emerald-100/10 bg-[#020a08]/90 backdrop-blur-2xl">
         <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-5 py-3 sm:px-8">
-          <Link href="/" className="flex items-center gap-3">
+          <Link href="/" className="flex shrink-0 items-center gap-3">
             <span className="text-3xl text-orange-400">⬡</span>
-            <span className="text-xl font-extrabold tracking-tight">
+            <span className="whitespace-nowrap text-xl font-extrabold tracking-tight">
               TG Courses
             </span>
           </Link>
@@ -352,14 +360,14 @@ function CourseDetail() {
           <div className="flex items-center gap-2">
             <Link
               href="/#courses"
-              className="glass-button rounded-full px-4 py-2 text-sm"
+              className="glass-button whitespace-nowrap rounded-full px-3 py-2 text-sm sm:px-4"
             >
               ← Courses
             </Link>
             {user && (
               <Link
                 href="/dashboard"
-                className="glass-button rounded-full px-4 py-2 text-sm"
+                className="glass-button whitespace-nowrap rounded-full px-3 py-2 text-sm sm:px-4"
               >
                 Dashboard
               </Link>
@@ -390,7 +398,21 @@ function CourseDetail() {
           </div>
         ) : (
           <>
+            {showWatch && (
+              <CourseWatch
+                courseId={course.id}
+                courseTitle={course.title}
+                courseCategory={course.batch || course.category}
+                courseImage={course.image}
+                uid={user?.uid ?? ""}
+                lessons={lessons}
+                resumeLessonId={progress?.lessonId}
+                resumeTime={progress?.currentTime}
+              />
+            )}
+
             {/* COURSE HERO */}
+            {!showWatch && (
             <section className="relative overflow-hidden rounded-[24px] border border-emerald-300/30 bg-gradient-to-r from-[#06452c] via-[#06351f] to-[#075d32]">
               <div
                 className="absolute inset-0 bg-cover bg-center opacity-25"
@@ -438,6 +460,7 @@ function CourseDetail() {
                 </div>
               </div>
             </section>
+            )}
 
             {error && (
               <p className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
@@ -451,8 +474,8 @@ function CourseDetail() {
               aria-label="Course sections"
               className="flex flex-wrap items-center gap-2 rounded-[20px] border border-white/10 bg-white/[0.03] p-2"
             >
-              {tabs.map((tab) => {
-                const selected = activeTab === tab.id;
+              {visibleTabs.map((tab) => {
+                const selected = currentTab === tab.id;
                 return (
                   <button
                     key={tab.id}
@@ -488,28 +511,16 @@ function CourseDetail() {
             <div
               id="course-panel"
               role="tabpanel"
-              aria-labelledby={`course-tab-${activeTab}`}
+              aria-labelledby={`course-tab-${currentTab}`}
             >
-              {activeTab === "lessons" &&
+              {currentTab === "lessons" &&
                 (canWatch ? (
-                  lessons.length === 0 ? (
-                    <div className="rounded-[22px] border border-white/10 bg-white/[0.04] py-16 text-center">
-                      <p className="text-base font-bold">No lessons yet</p>
-                      <p className="mt-1 text-sm text-gray-400">
-                        This course is being prepared. Check back soon.
-                      </p>
-                    </div>
-                  ) : (
-                    <CoursePlayer
-                      courseId={course.id}
-                      courseTitle={course.title}
-                      courseImage={course.image}
-                      uid={user?.uid ?? ""}
-                      lessons={lessons}
-                      resumeLessonId={progress?.lessonId}
-                      resumeTime={progress?.currentTime}
-                    />
-                  )
+                  <div className="rounded-[22px] border border-white/10 bg-white/[0.04] py-16 text-center">
+                    <p className="text-base font-bold">No lessons yet</p>
+                    <p className="mt-1 text-sm text-gray-400">
+                      This course is being prepared. Check back soon.
+                    </p>
+                  </div>
                 ) : (
                   <div className="space-y-5">
                     <section className="rounded-[22px] border border-white/10 bg-white/[0.04] p-6 sm:p-8">
@@ -591,7 +602,7 @@ function CourseDetail() {
                   </div>
                 ))}
 
-              {activeTab === "syllabus" && (
+              {currentTab === "syllabus" && (
                 <CourseSyllabus
                   syllabus={course.syllabus}
                   isAdmin={isAdmin}
@@ -599,7 +610,7 @@ function CourseDetail() {
                 />
               )}
 
-              {activeTab === "admin" && isAdmin && (
+              {currentTab === "admin" && isAdmin && (
                 <CourseAdminPanel
                   courseId={course.id}
                   courseTitle={course.title}
