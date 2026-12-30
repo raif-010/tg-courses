@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Anton, Geist, Geist_Mono } from "next/font/google";
 import AnnouncementBar from "@/components/announcement-bar";
 import MaintenanceGate from "@/components/maintenance-gate";
@@ -42,8 +43,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SettingsProvider>
           <PreferencesProvider>
             {children}
-            <AnnouncementBar />
-            <MaintenanceGate />
+            {/* These overlays read usePathname(), which must stream in under cacheComponents. */}
+            <Suspense fallback={null}>
+              <AnnouncementBar />
+              <MaintenanceGate />
+            </Suspense>
           </PreferencesProvider>
         </SettingsProvider>
       </body>
